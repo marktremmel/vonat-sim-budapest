@@ -87,10 +87,17 @@ export function carLayout(t) {
   return out;
 }
 
+// Reusable pre-allocated dynamic buffers (audit: zero garbage allocation per frame)
+const TRAIN_BUF = {
+  V: new FBuf(1 << 16),
+  C: new FBuf(1 << 16),
+  N: new FBuf(1 << 16)
+};
+
 /** @param hollow  draw `player` too, without its window glass — passenger
  *                 mode sits inside it and looks out through real openings */
 export function buildTrains(traffic, downPts, upPts, player, night = 0, hollow = false, sideOf = null) {
-  const V = new FBuf(), C = new FBuf(), N = new FBuf();
+  const V = TRAIN_BUF.V.reset(), C = TRAIN_BUF.C.reset(), N = TRAIN_BUF.N.reset();
   const glass = [
     GLASS_DAY[0] * (1.0 - night) + GLASS_LIT[0] * night,
     GLASS_DAY[1] * (1.0 - night) + GLASS_LIT[1] * night,
@@ -167,6 +174,11 @@ export function buildTrains(traffic, downPts, upPts, player, night = 0, hollow =
       const frontEnd = k === 0 ? t.dir : 0;
       const rearEnd = k === t.cars - 1 ? -t.dir : 0;
 
+      if (!wp) {
+        quad(P(-half * 0.96, -1.32, 0.04), P(half * 0.96, -1.32, 0.04),
+             P(half * 0.96, 1.32, 0.04), P(-half * 0.96, 1.32, 0.04), [0.05, 0.05, 0.06]);
+      }
+
       if (isLoco) buildLoco(quad, Pw, half, stock, tGlass, night, t.loco, t.dir);
       else if (stock === "FREIGHT")
         buildWagon(quad, Pw, half, tSeed, k);
@@ -184,8 +196,8 @@ export function buildTrains(traffic, downPts, upPts, player, night = 0, hollow =
       }
     }
   }
-  return { verts: V.arr(), cols: C.arr(),
-           nrms: N.arr(), count: V.length / 3 };
+  return { verts: V.view(), cols: C.view(),
+           nrms: N.view(), count: V.length / 3 };
 }
 
 /** One side of a body, cut into abutting horizontal bands over a longitudinal

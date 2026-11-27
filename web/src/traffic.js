@@ -11,22 +11,34 @@ import { LANG } from "./i18n.js";
 
 export const ASPECT = { STOP: 0, CAUTION: 1, EXPECT_80: 2, CLEAR: 3, CALL_ON: 4 };
 export const ASPECT_NAME = LANG === "en" ? ["Stop", "Expect stop", "80", "Clear", "Call-on"]
-                                         : ["Megállj", "Számíts megállj", "80", "Szabad", "Hívójelzés"];
+  : ["Megállj", "Számíts megállj", "80", "Szabad", "Hívójelzés"];
 
 // A KISS is six cars; the other services are what actually runs this line.
 export const SERVICES = [
-  { id: "S70",  label: "S70 Szob",        dir: +1, cars: 6, col: [0.05,0.42,0.45],
-    pattern: "all",   stock: "KISS" },
-  { id: "Z70",  label: "Z70 Szob",        dir: +1, cars: 4, col: [0.10,0.34,0.58],
-    pattern: "zonal", stock: "FLIRT" },
-  { id: "S70u", label: "S70 Budapest",    dir: -1, cars: 6, col: [0.05,0.42,0.45],
-    pattern: "all",   stock: "KISS" },
-  { id: "EC",   label: "EC Hungária",     dir: -1, cars: 7, col: [0.22,0.26,0.35],
-    pattern: "ec",    stock: "EC" },
-  { id: "ECd",  label: "EC Metropolitan", dir: +1, cars: 7, col: [0.22,0.26,0.35],
-    pattern: "ec",    stock: "EC" },
-  { id: "Frt",  label: "tehervonat",      dir: +1, cars: 16, col: [0.30,0.25,0.22],
-    pattern: "none",  stock: "FREIGHT" },
+  {
+    id: "S70", label: "S70 Szob", dir: +1, cars: 6, col: [0.05, 0.42, 0.45],
+    pattern: "all", stock: "KISS"
+  },
+  {
+    id: "Z70", label: "Z70 Szob", dir: +1, cars: 4, col: [0.10, 0.34, 0.58],
+    pattern: "zonal", stock: "FLIRT"
+  },
+  {
+    id: "S70u", label: "S70 Budapest", dir: -1, cars: 6, col: [0.05, 0.42, 0.45],
+    pattern: "all", stock: "KISS"
+  },
+  {
+    id: "EC", label: "EC Hungária", dir: -1, cars: 7, col: [0.22, 0.26, 0.35],
+    pattern: "ec", stock: "EC"
+  },
+  {
+    id: "ECd", label: "EC Metropolitan", dir: +1, cars: 7, col: [0.22, 0.26, 0.35],
+    pattern: "ec", stock: "EC"
+  },
+  {
+    id: "Frt", label: "tehervonat", dir: +1, cars: 16, col: [0.30, 0.25, 0.22],
+    pattern: "none", stock: "FREIGHT"
+  },
 ];
 
 // ---- single track. A line whose up and down tracks are the same path
@@ -168,7 +180,7 @@ export class Traffic {
     this.cursor = 0;
     this.pending = [];
     while (this.cursor < this.services.length
-           && this.services[this.cursor].enter_s < seconds - 120) this.cursor++;
+      && this.services[this.cursor].enter_s < seconds - 120) this.cursor++;
     // Services already under way are put where their timetable has them.
     // (Only entries after the seek were made, so after a start or a jump in
     // time the line stood empty for the best part of an hour.)
@@ -196,8 +208,10 @@ export class Traffic {
   blockOf(m) {
     let lo = 0, hi = this.sig.length - 1;
     if (m < this.sig[0]) return -1;
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1;
-                      if (this.sig[mid] <= m) lo = mid; else hi = mid - 1; }
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (this.sig[mid] <= m) lo = mid; else hi = mid - 1;
+    }
     return lo;
   }
   occupied(dir, except) {
@@ -322,8 +336,10 @@ export class Traffic {
     return Math.abs(this.sig[idx] - train.m);
   }
   makeTrain(s, m0) {
-    const COL = { KISS: [0.05, 0.42, 0.45], FLIRT: [0.10, 0.34, 0.58],
-                  EC: [0.20, 0.24, 0.34], FREIGHT: [0.30, 0.25, 0.22] };
+    const COL = {
+      KISS: [0.05, 0.42, 0.45], FLIRT: [0.10, 0.34, 0.58],
+      EC: [0.20, 0.24, 0.34], FREIGHT: [0.30, 0.25, 0.22]
+    };
     return {
       id: s.id, svc: { id: s.name, pattern: "tt" }, name: s.name,
       dir: s.dir, m: m0, v: 0,
@@ -338,7 +354,7 @@ export class Traffic {
   // Services now enter when the timetable says they do, not on a loop.
   spawn(seconds) {
     while (this.cursor < this.services.length
-           && this.services[this.cursor].enter_s <= seconds)
+      && this.services[this.cursor].enter_s <= seconds)
       this.pending.push(this.services[this.cursor++]);
     // A service whose entry is occupied waits until it is clear — it used to
     // be dropped, so with your own train standing at Nyugati no down train
@@ -350,7 +366,7 @@ export class Traffic {
       if (seconds < s.enter_s + late) { still.push(s); continue; }
       if (seconds - s.enter_s - late > 1200) continue;
       if (this.trains.some(t => Math.abs(t.m - m0) < 420 ||
-          (t.dir === s.dir && Math.abs(t.m - m0) < 900))) { still.push(s); continue; }
+        (t.dir === s.dir && Math.abs(t.m - m0) < 900))) { still.push(s); continue; }
       // a service that starts inside a single-track section waits while a
       // train of the other direction has that section
       if (this.single && this.single.length) {
@@ -399,7 +415,7 @@ export class Traffic {
       // a failed unit: stands where it failed until it is fixed
       const bd = this.breakdown;
       if (bd && !bd.train && t.dir === bd.dir && seconds > bd.after
-          && (t.m - bd.m) * t.dir >= 0 && (t.m - bd.m) * t.dir < 80) { bd.train = t; t.failT = bd.dur; }
+        && (t.m - bd.m) * t.dir >= 0 && (t.m - bd.m) * t.dir < 80) { bd.train = t; t.failT = bd.dur; }
       if (t.failT > 0) { t.failT -= dt; t.v = 0; continue; }
       const lim = this.route.limitAt(t.m) / 3.6;
       let cap = Math.min(lim, t.stock === "FREIGHT" ? 27 : 36);
@@ -465,16 +481,18 @@ export class Traffic {
 // is rare on a village street, which is most of what "not always on the
 // road" turned out to mean.
 const VEH = [
-  { len: 4.55, wid: 1.80, hi: 1.50, kind: "car",       v: 16.0, cls: 6, w: 24 },
-  { len: 3.95, wid: 1.72, hi: 1.46, kind: "hatchback", v: 15.0, cls: 6, w: 26 },
-  { len: 4.65, wid: 1.88, hi: 1.72, kind: "suv",       v: 15.5, cls: 6, w: 20 },
-  { len: 4.45, wid: 1.86, hi: 1.28, kind: "sports",    v: 19.0, cls: 4, w: 10 },
-  { len: 3.30, wid: 1.55, hi: 1.44, kind: "small",     v: 13.5, cls: 6, w: 16 },
-  { len: 5.40, wid: 2.00, hi: 2.55, kind: "van",       v: 13.0, cls: 5, w: 12 },
-  { len: 12.0, wid: 2.55, hi: 3.15, kind: "bus",       v: 12.0, cls: 3, w:  6 },
-  { len: 16.5, wid: 2.55, hi: 3.90, kind: "lorry",     v: 11.5, cls: 2, w:  4 },
-  { len: 2.10, wid: 0.75, hi: 1.55, kind: "biker",     v: 16.5, cls: 6, w: 12 },
-  { len: 1.80, wid: 0.55, hi: 1.65, kind: "bike",      v: 5.2,  cls: 6, w:  8 },
+  { len: 4.55, wid: 1.80, hi: 1.50, kind: "car", v: 16.0, cls: 6, w: 24, mass: 1.5 },
+  { len: 3.95, wid: 1.72, hi: 1.46, kind: "hatchback", v: 15.0, cls: 6, w: 26, mass: 1.3 },
+  { len: 4.65, wid: 1.88, hi: 1.72, kind: "suv", v: 15.5, cls: 6, w: 20, mass: 2.0 },
+  { len: 4.45, wid: 1.86, hi: 1.28, kind: "sports", v: 19.0, cls: 4, w: 10, mass: 1.4 },
+  { len: 3.30, wid: 1.55, hi: 1.44, kind: "small", v: 13.5, cls: 6, w: 16, mass: 1.1 },
+  { len: 5.40, wid: 2.00, hi: 2.55, kind: "van", v: 13.0, cls: 5, w: 12, mass: 2.4 },
+  { len: 12.0, wid: 2.55, hi: 3.15, kind: "bus", v: 12.0, cls: 3, w: 6, mass: 14.0 },
+  { len: 17.8, wid: 2.55, hi: 3.18, kind: "bus_artic", v: 11.2, cls: 2, w: 5, mass: 22.0 },
+  { len: 16.5, wid: 2.55, hi: 3.90, kind: "lorry", v: 11.5, cls: 2, w: 4, mass: 24.0 },
+  { len: 2.10, wid: 0.75, hi: 1.55, kind: "biker", v: 16.5, cls: 6, w: 10, mass: 0.30 },
+  { len: 1.82, wid: 0.56, hi: 1.68, kind: "bike", v: 5.4, cls: 6, w: 10, mass: 0.14 },
+  { len: 1.22, wid: 0.46, hi: 1.58, kind: "scooter", v: 6.4, cls: 6, w: 9, mass: 0.12 },
 ];
 // class index → carriageway width, matching what bake_context.py wrote
 const ROAD_W = [11.0, 8.5, 7.5, 6.5, 5.5, 3.6, 3.2];
@@ -491,8 +509,14 @@ function pickVehicle(cls) {
   return VEH[0];
 }
 const CAR_COLS = [
-  [0.72,0.73,0.75], [0.16,0.17,0.19], [0.55,0.13,0.12], [0.14,0.26,0.46],
-  [0.70,0.68,0.60], [0.20,0.36,0.26], [0.62,0.52,0.16], [0.38,0.39,0.42],
+  [0.84, 0.85, 0.87],   // Metallic Silver (~35% of Hungarian passenger fleet)
+  [0.93, 0.94, 0.95],   // Alpine White (~25%)
+  [0.14, 0.24, 0.45],   // Deep Navy Blue (~15%)
+  [0.74, 0.16, 0.14],   // Crimson / Cherry Red (~10%)
+  [0.92, 0.83, 0.42],   // Pastel Yellow (Budapest taxi / regional brights)
+  [0.34, 0.35, 0.38],   // Graphite Grey Metallic
+  [0.48, 0.64, 0.78],   // Light Sky Blue
+  [0.86, 0.85, 0.80],   // Warm Pearl / Sand
 ];
 
 export class RoadTraffic {
@@ -509,15 +533,19 @@ export class RoadTraffic {
       if (w.cls > 5 || w.tram || (w.src && (w.src.railway === "tram" || w.src.tram === "yes")) || w.pts.length < (w.cls <= 3 ? 2 : 3)) continue;
       const cum = [0];
       for (let i = 1; i < w.pts.length; i++)
-        cum.push(cum[i-1] + Math.hypot(w.pts[i][0] - w.pts[i-1][0],
-                                       w.pts[i][1] - w.pts[i-1][1]));
-      if (cum[cum.length-1] < (w.cls <= 3 ? 6 : 90)) continue;
+        cum.push(cum[i - 1] + Math.hypot(w.pts[i][0] - w.pts[i - 1][0],
+          w.pts[i][1] - w.pts[i - 1][1]));
+      if (cum[cum.length - 1] < (w.cls <= 3 ? 2.0 : 35)) continue;
       // lanes per direction: a one-way street's lanes all run one way
       const lanes = w.lanes || (w.cls <= 2 ? 2 : 1);
       const lpd = w.oneway ? lanes : Math.max(1, Math.floor(lanes / 2));
       const hw = Math.max(ROAD_W[w.cls] || 6, (w.lanes || 0) * 3.25) * 0.5;
-      this.ways.push({ pts: w.pts, cum, len: cum[cum.length-1], cls: w.cls, bridge: w.bridge, src: w,
-                       gates: [], lanes, lpd, oneway: !!w.oneway, hw });
+      const endNearTileEdge = [RoadTraffic.nearTileEdge(w.pts[0]), RoadTraffic.nearTileEdge(w.pts[w.pts.length - 1])];
+      this.ways.push({
+        pts: w.pts, cum, len: cum[cum.length - 1], cls: w.cls, bridge: w.bridge, src: w,
+        gates: [], lanes, lpd, oneway: !!w.oneway, hw, endNearTileEdge,
+        cityTile: false
+      });
     }
     // where each way meets a crossing that actually has a barrier
     this.gates = [];
@@ -532,15 +560,15 @@ export class RoadTraffic {
         // crossing, so matching vertices found almost nothing.
         let bestS = -1, bestD = 13;
         for (let i = 1; i < w.pts.length; i++) {
-          const a = w.pts[i-1], b = w.pts[i];
+          const a = w.pts[i - 1], b = w.pts[i];
           const ex = b[0] - a[0], ez = b[1] - a[1];
-          const ll = ex*ex + ez*ez;
+          const ll = ex * ex + ez * ez;
           if (ll < 1e-6) continue;
-          let u = ((p[0]-a[0])*ex + (p[1]-a[1])*ez) / ll;
+          let u = ((p[0] - a[0]) * ex + (p[1] - a[1]) * ez) / ll;
           u = Math.max(0, Math.min(1, u));
-          const qx = a[0] + ex*u, qz = a[1] + ez*u;
+          const qx = a[0] + ex * u, qz = a[1] + ez * u;
           const d = Math.hypot(qx - p[0], qz - p[1]);
-          if (d < bestD) { bestD = d; bestS = w.cum[i-1] + u * Math.sqrt(ll); }
+          if (d < bestD) { bestD = d; bestS = w.cum[i - 1] + u * Math.sqrt(ll); }
         }
         if (bestS >= 0) w.gates.push({ s: bestS, m: x.m, ci });
       }
@@ -573,22 +601,73 @@ export class RoadTraffic {
       }
     }
   }
+  static nearTileEdge(p) {
+    const rx = Math.abs(p[0] - Math.round(p[0] / 1000) * 1000);
+    const ry = Math.abs(p[1] - Math.round(p[1] / 1000) * 1000);
+    return rx <= 18 || ry <= 18;
+  }
+
+  sampleSeg(w, s) {
+    const pts = w.pts, cum = w.cum;
+    const sc = Math.max(0, Math.min(w.len, s));
+    let lo = 0, hi = pts.length - 2;
+    while (lo < hi) {
+      const m = (lo + hi + 1) >> 1;
+      if (cum[m] <= sc) lo = m; else hi = m - 1;
+    }
+    let i = lo;
+    let d = cum[i + 1] - cum[i];
+    if (d < 1e-6) {
+      for (let k = i; k < pts.length - 1; k++) {
+        if (cum[k + 1] - cum[k] >= 1e-6) { i = k; d = cum[k + 1] - cum[k]; break; }
+      }
+      if (d < 1e-6) {
+        for (let k = i - 1; k >= 0; k--) {
+          if (cum[k + 1] - cum[k] >= 1e-6) { i = k; d = cum[k + 1] - cum[k]; break; }
+        }
+      }
+    }
+    const u = d >= 1e-6 ? Math.max(0, Math.min(1, (sc - cum[i]) / d)) : 0;
+    const ax = pts[i][0], ay = pts[i][1], bx = pts[i + 1][0], by = pts[i + 1][1];
+    const ex = bx - ax, ey = by - ay, el = Math.hypot(ex, ey);
+    return {
+      i, u,
+      x: ax + ex * u,
+      y: ay + ey * u,
+      tx: el >= 1e-6 ? ex / el : 1,
+      ty: el >= 1e-6 ? ey / el : 0,
+    };
+  }
+
   link(wi) {
     const w = this.ways[wi], cell = this.cell;
-    w.links = [0, w.pts.length - 1].map(k => {
+    w.links = [0, w.pts.length - 1].map((k, endIdx) => {
       const p = w.pts[k], best = new Map();
-      const cand = this.grid.get(this.gk(Math.floor(p[0] / cell), Math.floor(p[1] / cell))) || [];
-      for (const [wj, kj] of cand) {
-        if (wj === wi) continue;
-        const u = this.ways[wj], a = u.pts[kj - 1], b = u.pts[kj];
-        const ex = b[0] - a[0], ez = b[1] - a[1], ll = ex * ex + ez * ez;
-        if (ll < 1e-6) continue;
-        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ez) / ll));
-        const d = Math.hypot(a[0] + ex * t - p[0], a[1] + ez * t - p[1]);
-        if (d < 2.5 && (!best.has(wj) || d < best.get(wj)[1]))
-          best.set(wj, [u.cum[kj - 1] + t * Math.sqrt(ll), d]);
+      const allowWide = (w.endNearTileEdge ? w.endNearTileEdge[endIdx] : RoadTraffic.nearTileEdge(p)) || w.cls <= 2;
+      const wSeg = this.sampleSeg(w, endIdx ? w.len : 0);
+      const wx = endIdx ? wSeg.tx : -wSeg.tx;
+      const wz = endIdx ? wSeg.ty : -wSeg.ty;
+      const gx = Math.floor(p[0] / cell), gy = Math.floor(p[1] / cell);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const cand = this.grid.get(this.gk(gx + dx, gy + dy)) || [];
+        for (const [wj, kj] of cand) {
+          if (wj === wi) continue;
+          const u = this.ways[wj], a = u.pts[kj - 1], b = u.pts[kj];
+          const ex = b[0] - a[0], ez = b[1] - a[1], ll = ex * ex + ez * ez;
+          if (ll < 1e-6) continue;
+          const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ez) / ll));
+          const d = Math.hypot(a[0] + ex * t - p[0], a[1] + ez * t - p[1]);
+          let ok = d < 3.5;
+          if (!ok && allowWide && d < 6.5) {
+            const segLen = Math.sqrt(ll);
+            const dot = (wx * ex + wz * ez) / segLen;
+            ok = (w.oneway && !endIdx && u.oneway) ? dot < -0.7 : (u.oneway ? dot > 0.7 : Math.abs(dot) > 0.7);
+          }
+          if (ok && (!best.has(wj) || d < best.get(wj)[1]))
+            best.set(wj, [u.cum[kj - 1] + t * Math.sqrt(ll), d, kj]);
+        }
       }
-      return [...best].map(([wj, [sAt]]) => [wj, sAt]);
+      return [...best].map(([wj, [sAt, , kj]]) => [wj, sAt, kj]);
     });
   }
   /** Roads arriving later (the city tiles): indexed, linked, and the ways
@@ -600,9 +679,18 @@ export class RoadTraffic {
     // (vehicles and junction links hold them), so the array stops growing
     this.owned = this.owned || new Map();
     if (owner && this.owned.has(owner)) {
-      const ids = this.owned.get(owner);
+      const ids = this.owned.get(owner), ownSet = new Set(ids), touched = new Set();
       for (const wi of ids) { this.ways[wi].dead = false; this.index(wi); }
-      for (const wi of ids) this.link(wi);
+      for (const wi of ids) {
+        this.link(wi);
+        for (const p of this.ways[wi].pts) {
+          const gx = Math.floor(p[0] / this.cell), gy = Math.floor(p[1] / this.cell);
+          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+            for (const [wj] of this.grid.get(this.gk(gx + dx, gy + dy)) || [])
+              if (!ownSet.has(wj) && !this.ways[wj].dead) touched.add(wj);
+        }
+      }
+      for (const wj of touched) this.link(wj);
       return;
     }
     const first = this.ways.length;
@@ -610,23 +698,30 @@ export class RoadTraffic {
       if (w.cls > 5 || w.tram || (w.src && (w.src.railway === "tram" || w.src.tram === "yes")) || w.pts.length < 2) continue;
       const cum = [0];
       for (let i = 1; i < w.pts.length; i++)
-        cum.push(cum[i-1] + Math.hypot(w.pts[i][0] - w.pts[i-1][0], w.pts[i][1] - w.pts[i-1][1]));
+        cum.push(cum[i - 1] + Math.hypot(w.pts[i][0] - w.pts[i - 1][0], w.pts[i][1] - w.pts[i - 1][1]));
       // (a main road keeps its short pieces: OSM cuts the Nagykörút into
       // dozens between Oktogon and Blaha, and dropping those under 40 m left
       // the boulevard with no through traffic: owner, Oct 2026)
-      if (cum[cum.length-1] < (w.cls <= 3 ? 6 : 40)) continue;
+      if (cum[cum.length - 1] < (w.cls <= 3 ? 2.0 : 35)) continue;
       const lanes = w.lanes || (w.cls <= 2 ? 2 : 1);
       const lpd = w.oneway ? lanes : Math.max(1, Math.floor(lanes / 2));
       const hw = Math.max(ROAD_W[w.cls] || 6, (w.lanes || 0) * 3.25) * 0.5;
-      this.ways.push({ pts: w.pts, cum, len: cum[cum.length-1], cls: w.cls, bridge: w.bridge, src: w,
-                       gates: [], lanes, lpd, oneway: !!w.oneway, hw });
+      const endNearTileEdge = [RoadTraffic.nearTileEdge(w.pts[0]), RoadTraffic.nearTileEdge(w.pts[w.pts.length - 1])];
+      this.ways.push({
+        pts: w.pts, cum, len: cum[cum.length - 1], cls: w.cls, bridge: w.bridge, src: w,
+        gates: [], lanes, lpd, oneway: !!w.oneway, hw, endNearTileEdge,
+        cityTile: Boolean(owner)
+      });
     }
     const touched = new Set();
     for (let wi = first; wi < this.ways.length; wi++) {
       this.index(wi);
-      for (const p of this.ways[wi].pts)
-        for (const [wj] of this.grid.get(this.gk(Math.floor(p[0] / this.cell), Math.floor(p[1] / this.cell))) || [])
-          if (wj < first) touched.add(wj);
+      for (const p of this.ways[wi].pts) {
+        const gx = Math.floor(p[0] / this.cell), gy = Math.floor(p[1] / this.cell);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+          for (const [wj] of this.grid.get(this.gk(gx + dx, gy + dy)) || [])
+            if (wj < first && !this.ways[wj].dead) touched.add(wj);
+      }
     }
     for (let wi = first; wi < this.ways.length; wi++) this.link(wi);
     for (const wj of touched) this.link(wj);
@@ -642,7 +737,7 @@ export class RoadTraffic {
     this.lightGrid = new Map();
     list.forEach((L, li) => {
       const c = 96, x0 = Math.floor((L.x - L.r) / c), x1 = Math.floor((L.x + L.r) / c),
-            y0 = Math.floor((L.n - L.r) / c), y1 = Math.floor((L.n + L.r) / c);
+        y0 = Math.floor((L.n - L.r) / c), y1 = Math.floor((L.n + L.r) / c);
       for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
         const k = x * 100003 + y; let a = this.lightGrid.get(k); if (!a) this.lightGrid.set(k, a = []); a.push(li);
       }
@@ -678,7 +773,7 @@ export class RoadTraffic {
       const J = this.lights[li], poles = J.poles || (J.poles = []);
       const add = (x, y, dx, dy, side) => {
         const L = Math.hypot(dx, dy) || 1, px = x + dy / L * side * (w.hw + 1.2), py = y - dx / L * side * (w.hw + 1.2);
-        if (typeof window.__onRoadCarriageway === "function" && window.__onRoadCarriageway(px, py, 0.4)) return;
+        if (typeof window !== "undefined" && typeof window.__onRoadCarriageway === "function" && window.__onRoadCarriageway(px, py, 0.4)) return;
         if (poles.length < 8 && !poles.some(q => Math.hypot(q.x - px, q.n - py) < 5)) poles.push({ x: px, n: py });
       };
       if (sIn > 3) add(ex, ey, hx, hy, 1);
@@ -725,30 +820,24 @@ export class RoadTraffic {
     // (the next piece of the same big road is by far the likeliest: a car
     // on Váci út stays on Váci út, it does not dive into a car park)
     const CW = [10, 9, 6, 3, 0.9, 0.08, 0.02];
+    const wSeg = this.sampleSeg(w, atEnd ? w.len : 0);
+    const wNx = atEnd ? wSeg.tx : -wSeg.tx;
+    const wNz = atEnd ? wSeg.ty : -wSeg.ty;
     for (const [wj, sAt] of opts) {
       if (wj === v.wi) continue;                   // do not immediately reverse down the same way
       const u = this.ways[wj];
-      if (u.dead) continue;                        // its tile has gone
+      if (u.dead || u.len < 0.2) continue;         // its tile has gone or degenerate
       if (u.cls > v.type.cls) continue;            // a bus does not take a farm track
       const base = (CW[u.cls] || 0.02) * (u.cls === w.cls ? 3.0 : 1.0);
-      const wPts = w.pts;
-      const wDir = atEnd
-        ? [wPts[wPts.length - 1][0] - wPts[wPts.length - 2][0], wPts[wPts.length - 1][1] - wPts[wPts.length - 2][1]]
-        : [wPts[0][0] - wPts[1][0], wPts[0][1] - wPts[1][1]];
-      const wLen = Math.hypot(wDir[0], wDir[1]) || 1;
-      const wNx = wDir[0] / wLen, wNz = wDir[1] / wLen;
-
-      if (sAt < u.len - 3) {
-        const uDir = [u.pts[1][0] - u.pts[0][0], u.pts[1][1] - u.pts[0][1]];
-        const uLen = Math.hypot(uDir[0], uDir[1]) || 1;
-        const dot = wNx * (uDir[0] / uLen) + wNz * (uDir[1] / uLen);
+      const uSeg = this.sampleSeg(u, sAt);
+      const uNx = uSeg.tx, uNz = uSeg.ty;
+      const eps = Math.min(1.0, u.len * 0.25);
+      if (sAt < u.len - eps) {
+        const dot = wNx * uNx + wNz * uNz;
         if (dot > -0.5) choices.push({ wj, s: sAt, dir: 1, w: base * (dot + 1.2) });
       }
-      if (sAt > 3 && !u.oneway) {
-        const uPts = u.pts;
-        const uDir = [uPts[uPts.length - 2][0] - uPts[uPts.length - 1][0], uPts[uPts.length - 2][1] - uPts[uPts.length - 1][1]];
-        const uLen = Math.hypot(uDir[0], uDir[1]) || 1;
-        const dot = wNx * (uDir[0] / uLen) + wNz * (uDir[1] / uLen);
+      if (sAt > eps && !u.oneway) {
+        const dot = -(wNx * uNx + wNz * uNz);
         if (dot > -0.5) choices.push({ wj, s: sAt, dir: -1, w: base * (dot + 1.2) });
       }
     }
@@ -771,12 +860,40 @@ export class RoadTraffic {
         return;
       }
       if (w.oneway) { v.gone = true; return; }
-      v.dir = -v.dir; v.s = atEnd ? w.len : 0; return;
+      v.dir = -v.dir; v.s = atEnd ? w.len : 0;
+      v.waitTurn = 0; v.turnWaitTotal = 0; delete v._turnAtEnd;
+      return;
     }
-    let r = Math.random() * choices.reduce((a, c) => a + c.w, 0);
-    let c = choices[choices.length - 1];
-    for (const o of choices) { r -= o.w; if (r <= 0) { c = o; break; } }
-    v.wi = c.wj; v.s = c.s + c.dir * 0.5; v.dir = c.dir;
+    const freeChoices = [];
+    for (const o of choices) {
+      const cu = this.ways[o.wj];
+      const stepIn = Math.min(0.5, cu.len * 0.2);
+      const sTarget = Math.max(0, Math.min(cu.len, o.s + o.dir * stepIn));
+      const tp = this.place({ wi: o.wj, s: sTarget, dir: o.dir, lane: 1 });
+      if (this.hasClearance(v, o.wj, sTarget, o.dir, tp)) {
+        freeChoices.push({ o, sTarget, tp });
+      }
+    }
+    if (!freeChoices.length) {
+      if ((v.turnWaitTotal || 0) > 5.0 && !v._atRailGate) {
+        v.gone = true;
+        return;
+      }
+      // Wait cleanly at the stop line instead of piling on top of a turning vehicle
+      v.s = atEnd ? Math.max(0, w.len - 0.5) : Math.min(w.len, 0.5);
+      v.v = 0;
+      v.waitTurn = 0.25;
+      v._turnAtEnd = atEnd;
+      return;
+    }
+    let r = Math.random() * freeChoices.reduce((a, x) => a + x.o.w, 0);
+    let pick = freeChoices[freeChoices.length - 1];
+    for (const x of freeChoices) { r -= x.o.w; if (r <= 0) { pick = x; break; } }
+    const c = pick.o;
+    v.wi = c.wj; v.s = pick.sTarget; v.dir = c.dir;
+    v.waitTurn = 0; v.turnWaitTotal = 0; v.stuck = 0;
+    delete v._turnAtEnd;
+    if (this.trackPos) this.trackPos(v, pick.tp); else v._pos = pick.tp;
     v.v = Math.min(v.v, 6);                          // slow for the turn
   }
 
@@ -823,17 +940,17 @@ export class RoadTraffic {
     // cars on the back streets and car-park aisles while Váci út stood
     // empty. The weight is now the length of road near you times how many
     // vehicles a kilometre of that class carries.
-    const PER_KM = [44, 34, 20, 9, 1.0, 0.08, 0];
+    const PER_KM = [48, 44, 28, 12, 1.4, 0.10, 0];
     let wTotal = 0, perKm = 0;
     for (const o of near) {
       const w = this.ways[o.wi];
       perKm += (PER_KM[w.cls] || 0.05) * Math.min(w.len, 1040) / 1000;
       const lanes = Math.max(1, Math.min(4, w.lanes || 1));
       o.weight = (PER_KM[w.cls] || 0.05)
-               * Math.min(w.len, 1040) / 1000
-               * (0.6 + 0.4 * lanes)
-               * (w.gates.length ? 2.0 : 1)
-               * (1.4 - Math.min(1.0, o.d / radius));   // nearer roads first
+        * Math.min(w.len, 1040) / 1000
+        * (0.6 + 0.4 * lanes)
+        * (w.gates.length ? 2.0 : 1)
+        * (1.4 - Math.min(1.0, o.d / radius));   // nearer roads first
       wTotal += o.weight;
     }
     const pickWay = () => {
@@ -842,35 +959,48 @@ export class RoadTraffic {
       return near[near.length - 1];
     };
     const byWay = new Map(near.map(o => [o.wi, o]));
-    // drop anything that has wandered out of range or off a way we dropped
+    // drop anything that has wandered out of range or off a way we dropped;
+    // when saturated near cap, tighten the keep radius so local streets around
+    // the camera always have budget to spawn after fast teleports/tile loads
+    const keepR = this.vehicles.length > this.cap * 0.7 ? Math.min(radius * 0.85, 950) : radius * 1.35;
     this.vehicles = this.vehicles.filter(v => {
       if (v.blast) return Math.hypot(v.blast.x - cx, v.blast.z - cz) < radius * 1.5;
-      if (v.free) return Math.hypot(v.free.x - cx, v.free.z - cz) < radius * 1.35;
+      if (v.free) return Math.hypot(v.free.x - cx, v.free.z - cz) < keepR;
       const w = this.ways[v.wi];
       if (!w || w.dead) return false;
       const p = this.place(v);
-      return Math.hypot(p.x - cx, p.z - cz) < radius * 1.35;
+      return Math.hypot(p.x - cx, p.z - cz) < keepR;
     });
     // roads with a crossing on them are the interesting ones and there are
     // only a couple, so they get a share out of proportion to their number
-    const want = Math.min(this.cap, Math.round(40 + perKm * 3.6));
+    const want = Math.min(this.cap, Math.round(55 + perKm * 5.0));
+    const placedXZ = this.vehicles.map(u => { const p = this.place(u); return [p.x, p.z, u.type.len]; });
     let guard = 0;
     while (this.vehicles.length < want && guard++ < 3000) {
       const o = pickWay();
       const w = this.ways[o.wi];
-      // within a band around the nearest point, not anywhere on the way
+      // uniform along shorter ways/segments so short boulevard pieces near endpoints never fail half their spawns
       const band = Math.min(520, w.len * 0.5);
-      const s = o.s + (Math.random() * 2 - 1) * band;
+      const s = w.len < 360 ? Math.random() * w.len : o.s + (Math.random() * 2 - 1) * band;
       if (s < 0 || s > w.len) continue;
-      // When in cab view or outside train, keep the distance; in city foot/car/hero mode allow nearby street traffic
+      // When in cab view or outside train, keep the distance; in city foot/car/hero/fly mode allow nearby street traffic
       const pCand = this.posOnWay(w, s);
-      const minDist = this.closeTraffic ? 16 : 120;
+      const minDist = this.closeTraffic ? 14 : 90;
       if (pCand && Math.hypot(pCand[0] - cx, pCand[1] - cz) < minDist) continue;
-      // room for it: generous gap so cars never spawn on top of each other
+      // Do not spawn directly on top of active obstacles (trams, player car)
+      if (this.obstacles && this.obstacles.length && pCand) {
+        if (this.obstacles.some(o => Math.hypot(o.x - pCand[0], o.n - pCand[1]) < 14)) continue;
+      }
+      // room for it: generous gap so cars never spawn on top of each other (even across intersections)
       const onWay = this.vehicles.filter(u => u.wi === o.wi);
       if (onWay.length >= Math.max(1, w.len / 18)) continue;
       if (onWay.some(u => Math.abs(u.s - s) < 18)) continue;
       const type = pickVehicle(w.cls);
+      if (pCand && placedXZ.some(q => {
+        const minGap = (type.len + q[2]) * 0.5 + 4.5;
+        return (q[0] - pCand[0]) ** 2 + (q[1] - pCand[1]) ** 2 < minGap * minGap;
+      })) continue;
+      if (pCand) placedXZ.push([pCand[0], pCand[1], type.len]);
       this.vehicles.push({
         wi: o.wi, s, dir: w.oneway || Math.random() < 0.5 ? 1 : -1,
         v: type.v * (0.7 + Math.random() * 0.3), type,
@@ -883,9 +1013,9 @@ export class RoadTraffic {
   posOnWay(w, s) {
     let i = 1;
     while (i < w.cum.length - 1 && w.cum[i] < s) i++;
-    const s0 = w.cum[i-1], s1 = w.cum[i];
+    const s0 = w.cum[i - 1], s1 = w.cum[i];
     const u = s1 > s0 ? (s - s0) / (s1 - s0) : 0;
-    const a = w.pts[i-1], b = w.pts[i];
+    const a = w.pts[i - 1], b = w.pts[i];
     return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
   }
 
@@ -923,10 +1053,63 @@ export class RoadTraffic {
     }
     return false;
   }
+  /** true when two ways share the same vertical level (not separated by a bridge deck or underpass) */
+  sameLevel(w, vp, uw, up) {
+    if (!w || !uw || (w.bridge || 0) === (uw.bridge || 0)) return true;
+    const wayY = (ww, p) => {
+      if (ww.bridge === 3 && ww.src && ww.src.floorAt) return ww.src.floorAt(p.x, p.z);
+      if (ww.bridge && ww.src && ww.src.deckAt) return ww.src.deckAt(p.x, p.z) + 0.05;
+      return this.surfaceAt ? this.surfaceAt(p.x, p.z) : null;
+    };
+    const y1 = wayY(w, vp), y2 = wayY(uw, up);
+    if (y1 != null && y2 != null && isFinite(y1) && isFinite(y2)) {
+      return Math.abs(y1 - y2) <= 2.2;
+    }
+    return (w.bridge === 3) === (uw.bridge === 3);
+  }
+  /** 1D arc-length and 2D world clearance before placing v onto target way wj at (sTarget, dir, tp) */
+  hasClearance(v, wj, sTarget, dir, tp) {
+    const ow = this.ways[wj];
+    const checkVeh = (u) => {
+      if (u === v || u.blast || u.gone) return true;
+      const up = u._pos || this.place(u);
+      if (!v.free && !u.free && u.wi === v.wi && u.dir === v.dir && (v.s - u.s) * v.dir > 0.1) {
+        return true;
+      }
+      const sameOppLane = !u.free && u.wi === wj && !ow.oneway && ow.lanes > 1 && u.dir !== dir;
+      if (!u.free && u.wi === wj && !sameOppLane) {
+        if (Math.abs(u.s - sTarget) < (v.type.len + u.type.len) * 0.5 + 4.5) return false;
+      }
+      const uw = u.free ? null : this.ways[u.wi];
+      if (!this.sameLevel(ow, tp, uw, up)) return true;
+      const ddx = up.x - tp.x, ddz = up.z - tp.z;
+      const dist2D = Math.hypot(ddx, ddz);
+      if (dist2D < (v.type.len + u.type.len) * 0.5 + 3.0) {
+        const dot = tp.fx * up.fx + tp.fz * up.fz;
+        const side = Math.abs(ddx * tp.fz - ddz * tp.fx);
+        if (dot < -0.75 && side > (v.type.wid + u.type.wid) * 0.42) return true;
+        if (!u.free && u.wi !== wj && (u.waitTurn > 0 || u._turningPending) && u.wi > v.wi) return true;
+        return false;
+      }
+      return true;
+    };
+    if (this._posGrid) {
+      const pgCell = 12;
+      const cx = Math.floor(tp.x / pgCell), cz = Math.floor(tp.z / pgCell);
+      for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+        const bucket = this._posGrid.get(this.gk(cx + dx, cz + dz));
+        if (!bucket) continue;
+        for (const u of bucket) if (!checkVeh(u)) return false;
+      }
+      return true;
+    }
+    for (const u of this.vehicles) if (!checkVeh(u)) return false;
+    return true;
+  }
   stepFree(v, dt) {
     const f = v.free;
     f.t += dt; f.x += f.fx * v.v * dt; f.z += f.fz * v.v * dt;
-    if (f.t > 8) { v.gone = true; return; }
+    if ((v.waitFree && f.t > 5) || f.t > 8) { v.gone = true; return; }
     if ((f.look -= dt) > 0) return;
     f.look = 0.4;
     const cell = this.cell, cand = this.grid.get(this.gk(Math.floor(f.x / cell), Math.floor(f.z / cell))) || [];
@@ -942,9 +1125,20 @@ export class RoadTraffic {
       if (Math.abs(c) < 0.77) continue;                   // more than 40° off
       const dir = c > 0 ? 1 : -1;
       if (u.oneway && dir < 0) continue;
-      v.wi = wj; v.s = u.cum[k - 1] + t * ll; v.dir = dir; v.free = null; v.lane = 1;
+      const sTarget = u.cum[k - 1] + t * ll;
+      const tp = this.place({ wi: wj, s: sTarget, dir, lane: 1 });
+      if (!this.hasClearance(v, wj, sTarget, dir, tp)) {
+        if (f.t > 5) { v.gone = true; return; }
+        v.waitFree = true; v.v = 0;
+        return;
+      }
+      v.wi = wj; v.s = sTarget; v.dir = dir; v.free = null; v.waitFree = false; v.lane = 1;
+      v.waitTurn = 0; v.turnWaitTotal = 0; v.stuck = 0;
+      delete v._turnAtEnd;
+      if (this.trackPos) this.trackPos(v, tp); else v._pos = tp;
       return;
     }
+    if (v.waitFree) { v.waitFree = false; v.v = Math.max(5, Math.min(v.want || 8, 11)); }
   }
   step(dt, closed) {
     this.clock = (this.clock || 0) + dt;
@@ -959,7 +1153,7 @@ export class RoadTraffic {
         b.rot += b.spin * dt;
         b.life -= dt;
         const gy = (this.surfaceAt ? this.surfaceAt(b.x, b.z) : (this.demAt ? this.demAt(b.x, b.z) : 100)) + 0.35
-                 + (this.craterDip ? this.craterDip(b.x, b.z) : 0);
+          + (this.craterDip ? this.craterDip(b.x, b.z) : 0);
         if (b.y <= gy) {
           b.y = gy;
           b.vy = Math.abs(b.vy) * 0.32;
@@ -972,6 +1166,23 @@ export class RoadTraffic {
           const k = Math.max(0, 1 - dt * 2.5);
           b.vx *= k; b.vz *= k; b.spin *= k;
         }
+        if (b.rider) {
+          const rr = b.rider;
+          rr.vy -= 22 * dt;
+          rr.x += rr.vx * dt; rr.z += rr.vz * dt; rr.y += rr.vy * dt;
+          rr.pitch += rr.spin * dt; rr.roll += rr.spin * 0.7 * dt;
+          const ry = (this.surfaceAt ? this.surfaceAt(rr.x, rr.z) : (this.demAt ? this.demAt(rr.x, rr.z) : 100)) + 0.18
+            + (this.craterDip ? this.craterDip(rr.x, rr.z) : 0);
+          if (rr.y <= ry) {
+            rr.y = ry; rr.vy = Math.abs(rr.vy) * 0.34;
+            rr.vx *= 0.62; rr.vz *= 0.62; rr.spin *= 0.52;
+            if (rr.vy < 1.2) { rr.vy = 0; rr.landed = true; }
+          }
+          if (rr.landed) {
+            const kr = Math.max(0, 1 - dt * 3.0);
+            rr.vx *= kr; rr.vz *= kr; rr.spin *= kr;
+          }
+        }
         // gone once it has lain a while (it used to vanish after 6 s
         // wherever it was, often in the air)
         if (b.life <= -20 && b.landed) this.vehicles.splice(i, 1);
@@ -979,9 +1190,33 @@ export class RoadTraffic {
     }
     const turning = [];
     const byWay = new Map();
-    for (const v of this.vehicles) if (v.free && !v.blast) this.stepFree(v, dt);
+    const posGrid = new Map();
+    const pgCell = 12;
+    this._posGrid = posGrid;
+    this.trackPos = (v, p) => {
+      if (v._pgKey !== undefined) {
+        const prev = posGrid.get(v._pgKey);
+        if (prev) {
+          const idx = prev.indexOf(v);
+          if (idx >= 0) prev.splice(idx, 1);
+        }
+      }
+      v._pos = p;
+      if (!p || v.blast || v.gone) { v._pgKey = undefined; return; }
+      const key = this.gk(Math.floor(p.x / pgCell), Math.floor(p.z / pgCell));
+      v._pgKey = key;
+      let arr = posGrid.get(key);
+      if (!arr) posGrid.set(key, arr = []);
+      arr.push(v);
+    };
     for (const v of this.vehicles) {
-      if (v.free || v.blast) continue;
+      v._pgKey = undefined;
+      if (v.blast || v.gone) continue;
+      this.trackPos(v, this.place(v));
+    }
+    for (const v of this.vehicles) if (v.free && !v.blast && !v.gone) this.stepFree(v, dt);
+    for (const v of this.vehicles) {
+      if (v.free || v.blast || v.gone) continue;
       if (!byWay.has(v.wi)) byWay.set(v.wi, { up: [], down: [] });
       byWay.get(v.wi)[v.dir > 0 ? "up" : "down"].push(v);
     }
@@ -994,13 +1229,51 @@ export class RoadTraffic {
       g.up.sort((a, b) => a.s - b.s);
       g.down.sort((a, b) => b.s - a.s);      // both lists now run front-to-back reversed
       for (const [same, other] of [[g.up, g.down], [g.down, g.up]]) {
-        // same[] is sorted in travel order, so the vehicle ahead of same[i]
-        // is same[i+1]; `ahead` skips anything we are in the middle of passing
-        for (let i = 0; i < same.length; i++) {
+        // Iterate front-to-back so signal-queue state and rear-backup clearance stay consistent
+        for (let i = same.length - 1; i >= 0; i--) {
           const v = same[i];
           if (v.lane === undefined) v.lane = 1;
           const fwd = (x) => (x.s - v.s) * v.dir;   // distance ahead along travel
           let cap = v.want;
+
+          let railGateAhead = false, tlAhead = false, gateAhead = false, gateNear = false;
+          for (const gt of w.gates) {
+            const d = (gt.s - v.s) * v.dir - 7.0;
+            if (d > -3 && d < 260) gateNear = true;
+            if (!closed.has(gt.ci)) continue;
+            if (d < -3 || d > 140) continue;
+            cap = Math.min(cap, Math.sqrt(Math.max(0, d) * 2 * 1.9));
+            railGateAhead = true;
+            gateAhead = true;
+          }
+
+          // a red light ahead: brake to its stop line; amber only if there
+          // is room to stop; never for one already past the line
+          if (w.tl) for (const g of w.tl) {
+            const stopDist = (v.dir > 0 ? g.sIn - 1.5 : g.sOut + 1.5);
+            const d = (stopDist - v.s) * v.dir;
+            if (d < -2 || d > 120) continue;
+            const st = this.lightState(g.li, g.axis);
+            if (st === 2 || (st === 1 && d < 12)) continue;
+            gateNear = true;
+            if (d < 35) { tlAhead = true; gateAhead = true; } // Anti-stuck timer never violates red lights!
+            if (d <= 0.8) {
+              cap = 0;
+            } else {
+              cap = Math.min(cap, Math.sqrt(Math.max(0, d - 0.8) * 2 * 2.0));
+            }
+          }
+
+          v._atRailGate = railGateAhead;
+          if (v.waitTurn > 0) {
+            v._atSignal = Boolean(railGateAhead || tlAhead);
+            v.waitTurn -= dt;
+            v.turnWaitTotal = (v.turnWaitTotal || 0) + dt;
+            v.v = 0;
+            if (v.turnWaitTotal > 5.0 && !railGateAhead) { v.gone = true; continue; }
+            if (v.waitTurn <= 0) { v._turningPending = true; turning.push(v); }
+            continue;
+          }
 
           let ahead = null, aheadGap = 1e9;
           for (let j = i + 1; j < same.length; j++) {
@@ -1014,6 +1287,59 @@ export class RoadTraffic {
             if (!v.passing && u.lane < 0) continue;
             ahead = u; aheadGap = gap; break;
           }
+          const sameAhead = ahead, sameAheadGap = aheadGap;
+
+          // 2D spatial check for vehicles on crossing or merging ways
+          const vp = v._pos;
+          let overlapU = null;
+          if (vp) {
+            const vcx = Math.floor(vp.x / pgCell), vcz = Math.floor(vp.z / pgCell);
+            for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+              const bucket = posGrid.get(this.gk(vcx + dx, vcz + dz));
+              if (!bucket) continue;
+              for (const u of bucket) {
+                if (u === v || u.blast || u.gone || (u.wi === v.wi && !u.free)) continue;
+                const up = u._pos;
+                if (!up) continue;
+                const uw = u.free ? null : this.ways[u.wi];
+                if (!this.sameLevel(w, vp, uw, up)) continue;
+                const ddx = up.x - vp.x, ddz = up.z - vp.z;
+                const along = ddx * vp.fx + ddz * vp.fz;
+                const side = Math.abs(ddx * vp.fz - ddz * vp.fx);
+                const dot = vp.fx * up.fx + vp.fz * up.fz;
+                const widSum = v.type.wid + u.type.wid;
+                const lenSum = v.type.len + u.type.len;
+                const ovLat = Math.abs(dot) > 0.85 ? widSum * 0.45 : widSum * 0.5 + 0.5;
+                if (Math.hypot(ddx, ddz) < lenSum * 0.34 && side < ovLat) {
+                  if (!overlapU || u.wi < overlapU.wi) overlapU = u;
+                }
+                const latTol = dot < -0.75 ? widSum * 0.5 + 0.15 : widSum * 0.5 + 0.85;
+                if (along > 0.2 && along < 24.0 && side < latTol) {
+                  const uAlong = -ddx * up.fx - ddz * up.fz;
+                  if (u.free || u.v < v.v - 0.5 || u.v < 1.0 || u.wi < v.wi || uAlong < -0.2) {
+                    const gap2D = along - lenSum * 0.5 - 2.2;
+                    if (gap2D < aheadGap) { ahead = u; aheadGap = gap2D; }
+                  }
+                }
+                // Converging-trajectory ray crossing check for angled Y-merges and X-junctions
+                const det = vp.fx * up.fz - vp.fz * up.fx;
+                if (Math.abs(det) > 0.25) {
+                  const tV = (ddx * up.fz - ddz * up.fx) / det;
+                  const tU = (ddx * vp.fz - ddz * vp.fx) / det;
+                  const remV = v.dir > 0 ? w.len - v.s : v.s;
+                  const remU = u.free ? 24 : (u.dir > 0 ? uw.len - u.s : u.s);
+                  if (tV > 0.2 && tV < 28.0 && tV <= remV + 8.0 && tU > -u.type.len * 0.6 && tU < 28.0 && tU <= remU + 8.0) {
+                    const uInZone = tU < u.type.len * 0.5 + 3.5;
+                    const uEarlier = tU < tV - 2.0 || (Math.abs(tU - tV) <= 2.0 && u.wi < v.wi);
+                    if (uInZone || uEarlier || (u.v < 1.0 && Math.abs(tU) < u.type.len * 0.5 + 3.5)) {
+                      const gapCross = tV - (v.type.len + u.type.wid) * 0.5 - 3.2;
+                      if (gapCross < aheadGap) { ahead = u; aheadGap = gapCross; }
+                    }
+                  }
+                }
+              }
+            }
+          }
 
           // oncoming traffic within `look` metres, in the lane we might use
           const oncomingWithin = (look) => {
@@ -1025,37 +1351,11 @@ export class RoadTraffic {
             return false;
           };
 
-          let gateAhead = false, gateNear = false;
-          for (const gt of w.gates) {
-            const d = (gt.s - v.s) * v.dir - 7.0;
-            if (d > -3 && d < 260) gateNear = true;
-            if (!closed.has(gt.ci)) continue;
-            if (d < -3 || d > 140) continue;
-            cap = Math.min(cap, Math.sqrt(Math.max(0, d) * 2 * 1.9));
-            gateAhead = true;
-          }
-
-          // a red light ahead: brake to its stop line; amber only if there
-          // is room to stop; never for one already past the line
-          if (w.tl) for (const g of w.tl) {
-            const stopDist = (v.dir > 0 ? g.sIn - 1.5 : g.sOut + 1.5);
-            const d = (stopDist - v.s) * v.dir;
-            if (d < -2 || d > 120) continue;
-            const st = this.lightState(g.li, g.axis);
-            if (st === 2 || (st === 1 && d < 12)) continue;
-            gateNear = true;
-            if (d < 35) gateAhead = true; // Mark gateAhead so anti-stuck timer never violates red lights!
-            if (d <= 0.8) {
-              cap = 0;
-            } else {
-              cap = Math.min(cap, Math.sqrt(Math.max(0, d - 0.8) * 2 * 2.0));
-            }
-          }
-
-          // decide to pull out
-          const canPass = twoLane && !gateNear && (ownLane || v.type.len < 10) && v.type.kind !== "bike";
+          // decide to pull out (never overtake crossing/merging traffic or near junction ends)
+          const distToEnd = v.dir > 0 ? w.len - v.s : v.s;
+          const canPass = twoLane && !gateNear && distToEnd > 35 && (!ahead || (ahead.wi === v.wi && !ahead.free && !ahead.waitTurn)) && (ownLane || v.type.len < 10) && v.type.kind !== "bike";
           if (!v.passing && canPass && ahead && aheadGap < 26
-              && ahead.v < v.want - 3.0 && ahead.lane > 0.5) {
+            && ahead.v < v.want - 3.0 && ahead.lane > 0.5) {
             v.blocked = (v.blocked || 0) + dt;
             // the pass needs the gap, the other vehicle, a car length and the
             // distance the oncoming lane closes while we do it
@@ -1080,38 +1380,126 @@ export class RoadTraffic {
           else if (ahead && v.passing && aheadGap < 30)
             cap = Math.min(cap, Math.max(0, Math.sqrt(Math.max(0, aheadGap) * 2 * 2.2)));
 
-          // the car you drive: whatever is within 2.5 m of our line ahead
+          // Obstacle avoidance (player car, trams, crossing vehicles — filtered by vertical overpass separation):
+          let waitingForObs = false;
           if (this.obstacles && this.obstacles.length) {
-            const q = this.place(v);
+            const q = vp || this.place(v);
+            const curY = (w.bridge === 3 && w.src && w.src.floorAt) ? w.src.floorAt(q.x, q.z)
+              : (w.bridge && w.src && w.src.deckAt) ? w.src.deckAt(q.x, q.z)
+              : (this.surfaceAt ? this.surfaceAt(q.x, q.z) : (this.demAt ? this.demAt(q.x, q.z) : 105));
             for (const o of this.obstacles) {
+              if (o.y != null && isFinite(curY) && Math.abs(o.y - curY) > 3.2) continue;
               const dx = o.x - q.x, dn = o.n - q.z;
               const along = dx * q.fx + dn * q.fz, side = Math.abs(dx * q.fz - dn * q.fx);
-              if (along > 0 && along < 60 && side < 2.6)
-                cap = Math.min(cap, Math.sqrt(2 * 3.0 * Math.max(0, along - v.type.len * 0.5 - 3.5)));
+              const obsR = (o.r || 2.6) + 1.4;
+              if (along > -3.5 && along < 60 && side < obsR) {
+                const stopDist = Math.max(0, along - v.type.len * 0.5 - 3.5);
+                const limit = Math.sqrt(2 * 3.0 * stopDist);
+                if (limit < cap) {
+                  cap = limit;
+                  if (cap < 0.5) waitingForObs = true;
+                }
+              }
             }
           }
-          const a = v.v < cap ? 2.2 : -3.4;
-          v.v = Math.max(0, Math.min(cap, v.v + a * dt));
+          const decel = aheadGap < 5 || cap < 1.5 ? 9.5 : 4.8;
+          if (v.v < cap) v.v = Math.min(cap, v.v + 2.2 * dt);
+          else v.v = Math.max(cap, v.v - decel * dt);
+          v.v = Math.max(0, v.v);
           v.s += v.dir * v.v * dt;
           const laneTo = v.passing ? -1 : 1;
           v.lane += Math.max(-dt * 0.9, Math.min(dt * 0.9, laneTo - v.lane));
 
-          // Two vehicles spawned on top of each other have a negative gap and
-          // neither can open it, so the whole road behind them stops for ever.
-          // Anything stationary with nothing shut in front of it gets moved on.
-          if (v.v < 0.05) {
+          v._atSignal = Boolean(railGateAhead || tlAhead || waitingForObs || (sameAhead && sameAhead._atSignal && sameAheadGap < 8));
+
+          // Anti-pileup / overlap resolver: back out overlapping trailing vehicles or recycle stalled ones
+          const sameOverlap = Boolean(sameAhead && sameAheadGap < -0.4);
+          const gridOverlap = Boolean(overlapU && v.v < 0.4);
+          if (v.v < 0.05 || sameOverlap || gridOverlap) {
             v.stuck = (v.stuck || 0) + dt;
-            if (v.stuck > 12 && !gateAhead) { v.s += v.dir * 9; v.stuck = 0; }
-          } else v.stuck = 0;
-          if (v.s < 0 || v.s > w.len) {
+          } else {
+            v.stuck = 0;
+          }
+          if (sameOverlap || gridOverlap || v.stuck > 6.0) {
+            const op = overlapU && overlapU._pos;
+            const isTrailing = sameOverlap || (gridOverlap && (
+              v.wi > overlapU.wi ||
+              (vp && op && (op.x - vp.x) * vp.fx + (op.z - vp.z) * vp.fz > 0.1) ||
+              overlapU.v > v.v + 0.3
+            ));
+            if (isTrailing && (sameOverlap || gridOverlap)) {
+              const behind = i > 0 ? same[i - 1] : null;
+              const backGap = behind ? (v.s - behind.s) * v.dir - (v.type.len + behind.type.len) * 0.5 : 1e9;
+              const roomBehind = backGap > 1.8 && (v.dir > 0 ? v.s > 1.5 : v.s < w.len - 1.5);
+              if (roomBehind) {
+                v.s = Math.max(0, Math.min(w.len, v.s - v.dir * 1.5 * dt));
+                v.v = 0;
+              }
+            }
+            if (!railGateAhead && v.stuck > 5.0 && ((sameOverlap || gridOverlap) || !v._atSignal)) {
+              v.gone = true;
+            } else if (v.stuck > 12 && !gateAhead && !waitingForObs && (!ahead || aheadGap >= 15)) {
+              v.s = Math.max(0, Math.min(w.len, v.s + v.dir * 9)); v.stuck = 0;
+            }
+          }
+          if (!v.gone && (v.s < 0 || v.s > w.len)) {
             v.s = Math.max(0, Math.min(w.len, v.s));
-            v.passing = null; v.lane = 1; turning.push(v);
+            v.passing = null; v.lane = 1;
+            v._turningPending = true;
+            turning.push(v);
           }
         }
       }
     }
-    for (const v of turning) this.turnAtEnd(v, v.s >= this.ways[v.wi].len - 0.01);
+    for (const v of turning) {
+      const atEnd = v._turnAtEnd !== undefined ? v._turnAtEnd : v.s >= this.ways[v.wi].len - 0.01;
+      delete v._turningPending;
+      if (!v.gone) this.turnAtEnd(v, atEnd);
+    }
+    for (const v of this.vehicles) {
+      if (v.type && v.type.kind === "bus_artic" && !v.blast && !v.gone) {
+        const p = v._pos || this.place(v);
+        const hdg = Math.atan2(p.fx, p.fz);
+        if (v.trailerYaw == null) v.trailerYaw = hdg;
+        let dTra = hdg - v.trailerYaw;
+        while (dTra > Math.PI) dTra -= Math.PI * 2;
+        while (dTra < -Math.PI) dTra += Math.PI * 2;
+        v.trailerYaw += Math.sin(dTra) * (Math.max(0.4, v.v) * dt / 6.2);
+      }
+    }
+    this._posGrid = null;
+    this.trackPos = null;
     if (this.vehicles.some(v => v.gone)) this.vehicles = this.vehicles.filter(v => !v.gone);
+  }
+
+  /** Knock/launch an AI road vehicle physically when rammed by a heavy bus, tram, or explosion */
+  shove(v, vx, vz, vy = 2.2, spin = 3.0) {
+    if (!v || v.gone) return;
+    if (v.blast) {
+      v.blast.vx += vx * 0.5;
+      v.blast.vz += vz * 0.5;
+      v.blast.vy = Math.max(v.blast.vy, vy * 0.8);
+      v.blast.spin += spin * 0.4;
+      v.blast.landed = false;
+      v.blast.life = Math.max(v.blast.life, 5.0);
+      return;
+    }
+    const q = this.place(v);
+    const w0 = !v.free && this.ways ? this.ways[v.wi] : null;
+    const gy = (w0 && w0.bridge && w0.src && w0.src.deckAt)
+      ? w0.src.deckAt(q.x, q.z) + 0.05
+      : (this.surfaceAt ? this.surfaceAt(q.x, q.z) : (this.demAt ? this.demAt(q.x, q.z) : 105));
+    v.blast = { x: q.x, y: (isFinite(gy) ? gy : 105) + 0.15, z: q.z, vx, vy, vz, rot: 0, spin, life: 6.5, landed: false };
+    if (v.type && (v.type.kind === "bike" || v.type.kind === "scooter" || v.type.kind === "biker")) {
+      v.blast.rider = {
+        x: q.x, y: (isFinite(gy) ? gy : 105) + 1.0, z: q.z,
+        vx: vx * 1.25 + (Math.random() - 0.5) * 3.0,
+        vy: vy + 2.8,
+        vz: vz * 1.25 + (Math.random() - 0.5) * 3.0,
+        pitch: 0, roll: 0, spin: (Math.random() >= 0.5 ? 1 : -1) * 10, landed: false
+      };
+    }
+    v.v = Math.hypot(vx, vz);
   }
 
   /** world position and heading of a vehicle */
@@ -1124,9 +1512,9 @@ export class RoadTraffic {
     const w = this.ways[v.wi];
     let i = 1;
     while (i < w.cum.length - 1 && w.cum[i] < v.s) i++;
-    const s0 = w.cum[i-1], s1 = w.cum[i];
+    const s0 = w.cum[i - 1], s1 = w.cum[i];
     const u = s1 > s0 ? (v.s - s0) / (s1 - s0) : 0;
-    const a = w.pts[i-1], b = w.pts[i];
+    const a = w.pts[i - 1], b = w.pts[i];
     const x = a[0] + (b[0] - a[0]) * u, z = a[1] + (b[1] - a[1]) * u;
     const dx = b[0] - a[0], dz = b[1] - a[1];
     const L = Math.hypot(dx, dz) || 1;
@@ -1136,8 +1524,11 @@ export class RoadTraffic {
     const W = this.ways[v.wi];
     const laneW = (W.hw * 2) / W.lanes;
     const lp = (1 - (v.lane === undefined ? 1 : v.lane)) * 0.5;
-    // a single-lane two-way road: everyone uses the middle
-    const lane = W.lanes === 1 && !W.oneway ? 0 : W.hw - (lp + 0.5) * laneW;
+    // a single-lane two-way road: everyone uses the middle; bikes/e-scooters ride near outer kerb edge
+    let lane = W.lanes === 1 && !W.oneway ? 0 : W.hw - (lp + 0.5) * laneW;
+    if (v.type && (v.type.kind === "bike" || v.type.kind === "scooter")) {
+      lane = (W.lanes === 1 && !W.oneway) ? Math.max(0.4, W.hw - 0.55) : Math.min(W.hw - 0.42, lane + laneW * 0.30);
+    }
     const offx = -dz / L * lane * v.dir, offz = dx / L * lane * v.dir;
     return { x: x + offx, z: z + offz, fx: dx / L * v.dir, fz: dz / L * v.dir, i, u };
   }
@@ -1156,15 +1547,17 @@ export class RoadTraffic {
  *  junction, a head with three lamps on each of its four faces. The faces
  *  looking north and south show the north-south roads' light, the others the
  *  east-west one. The lit lamp is authored above 1.0 so it blooms. */
+const TL_BUF = { V: new FBuf(2048), C: new FBuf(2048) };
+
 export function buildTrafficLights(rt, camX, camZ, groundAt, reach = 420) {
-  const V = new FBuf(1024), C = new FBuf(1024);
-  if (!rt.lights) return { verts: V.arr(), cols: C.arr(), count: 0 };
+  const V = TL_BUF.V.reset(), C = TL_BUF.C.reset();
+  if (!rt.lights) return { verts: V.view(), cols: C.view(), count: 0 };
   const push = (p, c) => { V.push(p[0], p[1], -p[2]); C.push(c[0], c[1], c[2]); };
   const quad = (a, b, c, d, col) => { push(a, col); push(b, col); push(c, col); push(a, col); push(c, col); push(d, col); };
   const POLE = [0.22, 0.24, 0.26], HEAD = [0.07, 0.08, 0.08];
   const LIT = [[2.6, 0.25, 0.2], [2.6, 1.7, 0.2], [0.3, 2.4, 0.6]], DIM = [[0.22, 0.05, 0.05], [0.22, 0.16, 0.04], [0.05, 0.18, 0.08]];
   const c0 = Math.floor((camX - reach) / 96), c1 = Math.floor((camX + reach) / 96),
-        r0 = Math.floor((camZ - reach) / 96), r1 = Math.floor((camZ + reach) / 96), done = new Set();
+    r0 = Math.floor((camZ - reach) / 96), r1 = Math.floor((camZ + reach) / 96), done = new Set();
   for (let cx = c0; cx <= c1; cx++) for (let cy = r0; cy <= r1; cy++) {
     for (const li of rt.lightGrid.get(cx * 100003 + cy) || []) {
       if (done.has(li)) continue; done.add(li);
@@ -1181,18 +1574,18 @@ export function buildTrafficLights(rt, camX, camZ, groundAt, reach = 420) {
         for (const [nx, nn, axis] of [[0, 1, 0], [0, -1, 0], [1, 0, 1], [-1, 0, 1]]) {
           const tx = -nn, tn = nx, fx = x + nx * hw, fn = n + nn * hw;
           quad([fx - tx * hw, y0, fn - tn * hw], [fx + tx * hw, y0, fn + tn * hw],
-               [fx + tx * hw, y1, fn + tn * hw], [fx - tx * hw, y1, fn - tn * hw], HEAD);
+            [fx + tx * hw, y1, fn + tn * hw], [fx - tx * hw, y1, fn - tn * hw], HEAD);
           const st = rt.lightState(li, axis), ex = fx + nx * 0.015, en = fn + nn * 0.015;
           for (let k = 0; k < 3; k++) {                  // red on top, amber, green
             const cy0 = y1 - 0.08 - k * 0.29 - 0.2, on = (k === 0 && st === 0) || (k === 1 && st === 1) || (k === 2 && st === 2);
             quad([ex - tx * 0.11, cy0, en - tn * 0.11], [ex + tx * 0.11, cy0, en + tn * 0.11],
-                 [ex + tx * 0.11, cy0 + 0.22, en + tn * 0.11], [ex - tx * 0.11, cy0 + 0.22, en - tn * 0.11], on ? LIT[k] : DIM[k]);
+              [ex + tx * 0.11, cy0 + 0.22, en + tn * 0.11], [ex - tx * 0.11, cy0 + 0.22, en - tn * 0.11], on ? LIT[k] : DIM[k]);
           }
         }
       }
     }
   }
-  return { verts: V.arr(), cols: C.arr(), count: V.length / 3 };
+  return { verts: V.view(), cols: C.view(), count: V.length / 3 };
 }
 
 // The car mesh is rebuilt every frame. Building it into fresh JS arrays and
@@ -1249,8 +1642,8 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
     // (a crater dips the ground and the roads on it, not bridge decks)
     const dip = rt.craterDip && !v.blast && !(w0 && w0.bridge) ? rt.craterDip(q.x, q.z) : 0;
     let y = v.blast ? v.blast.y
-          : v.free ? demAt(q.x, q.z) + 0.05
-          : surfaceAt ? surfaceAt(q.x, q.z) : demRidge(demAt, q.x, q.z) + 0.345;
+      : v.free ? demAt(q.x, q.z) + 0.05
+        : surfaceAt ? surfaceAt(q.x, q.z) : demRidge(demAt, q.x, q.z) + 0.345;
     // The road mesh is flat between its points; the ground under the car is
     // not. In a dip the car sat under the drawn road and vanished from above,
     // so it rides the higher of the two: the ground, or the road's chord.
@@ -1261,7 +1654,7 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         if (ys[q.i - 1] == null) ys[q.i - 1] = surfaceAt(a[0], a[1]);
         if (ys[q.i] == null) ys[q.i] = surfaceAt(b[0], b[1]);
         const chord = ys[q.i - 1] + (ys[q.i] - ys[q.i - 1]) * q.u;
-        if (isFinite(chord)) y = Math.max(y, chord);
+        if (isFinite(chord)) y = chord;
       }
       if (w0.bridge === 3) {
         // an underpass: the road is dug below the line (geom.js underpassDip)
@@ -1282,10 +1675,24 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
       A[o] = q.x; A[o + 1] = y; A[o + 2] = q.z; A[o + 3] = fx; A[o + 4] = fz;
       A[o + 5] = v.v; A[o + 6] = hw; A[o + 7] = hl;
     }
+    const elevAt = (wx, wz) => {
+      if (w0 && w0.bridge === 3 && w0.src && w0.src.floorAt) return w0.src.floorAt(wx, wz);
+      if (w0 && w0.bridge && w0.src && w0.src.deckAt) return w0.src.deckAt(wx, wz) + 0.05;
+      return surfaceAt ? surfaceAt(wx, wz) : demRidge(demAt, wx, wz) + 0.345;
+    };
+    const yFwd = v.blast || v.free ? y : elevAt(q.x + fx * 3.0, q.z + fz * 3.0);
+    const yAft = v.blast || v.free ? y : elevAt(q.x - fx * 3.0, q.z - fz * 3.0);
+    const slopeY = (!v.blast && isFinite(yFwd) && isFinite(yAft))
+      ? Math.max(-0.22, Math.min(0.22, (yFwd - yAft) / 6.0)) : 0;
     const P = (along, across, up) => [
-      q.x + fx * along + rx * across, y + up, q.z + fz * along + rz * across];
+      q.x + fx * along + rx * across, y + along * slopeY + up, q.z + fz * along + rz * across];
 
-    if (inst) {
+    if (!v.blast && t.kind !== "bike" && t.kind !== "biker") {
+      quad(P(-hl * 0.94, -hw * 0.90, 0.03), P(hl * 0.94, -hw * 0.90, 0.03),
+        P(hl * 0.94, hw * 0.90, 0.03), P(-hl * 0.94, hw * 0.90, 0.03), [0.05, 0.05, 0.06]);
+    }
+
+    if (inst && t.kind !== "bus" && t.kind !== "bus_artic" && t.kind !== "bike" && t.kind !== "scooter") {
       if (v.mdl === undefined) {
         const cand = [];
         models.forEach((m, i) => { if (m.kinds.includes(t.kind)) cand.push(i); });
@@ -1313,9 +1720,9 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         if (night > 0.05) {
           for (const sg of [-1, 1]) {
             quad(P(hl + 0.02, sg * hw * 0.62 - 0.16, 0.55), P(hl + 0.02, sg * hw * 0.62 + 0.16, 0.55),
-                 P(hl + 0.02, sg * hw * 0.62 + 0.16, 0.75), P(hl + 0.02, sg * hw * 0.62 - 0.16, 0.75), HEAD);
+              P(hl + 0.02, sg * hw * 0.62 + 0.16, 0.75), P(hl + 0.02, sg * hw * 0.62 - 0.16, 0.75), HEAD);
             quad(P(-hl - 0.02, sg * hw * 0.62 + 0.14, 0.62), P(-hl - 0.02, sg * hw * 0.62 - 0.14, 0.62),
-                 P(-hl - 0.02, sg * hw * 0.62 - 0.14, 0.78), P(-hl - 0.02, sg * hw * 0.62 + 0.14, 0.78), TAIL);
+              P(-hl - 0.02, sg * hw * 0.62 - 0.14, 0.78), P(-hl - 0.02, sg * hw * 0.62 + 0.14, 0.78), TAIL);
           }
         }
         continue;
@@ -1323,42 +1730,316 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
     }
 
     if (t.kind === "bike") {
-      quad(P(-hl, 0, 0.25), P(hl, 0, 0.25), P(hl, 0, 1.05), P(-hl, 0, 1.05), TYRE);
-      quad(P(-0.25, -0.22, 1.05), P(0.25, -0.22, 1.05),
-           P(0.25, 0.22, 1.70), P(-0.25, 0.22, 1.70), v.col);
+      // Detailed 3D MOL Bubi / commuter bicycle with octagonal spoked wheels, diamond/step-through frame, basket & 3D cyclist
+      const isBubi = (v.wi + (v.dir > 0 ? 1 : 0)) % 2 === 0;
+      const FRAME = isBubi ? [0.48, 0.80, 0.14] : v.col;
+      const JACKET = v.col, PANTS = [0.14, 0.16, 0.22], HELMET = isBubi ? [0.22, 0.24, 0.28] : [0.88, 0.90, 0.92];
+      const RIM = [0.76, 0.78, 0.82], SKIN_C = [0.84, 0.66, 0.54], DARK_C = [0.16, 0.18, 0.20];
+      const pBox = (a0, a1, c0, c1, u0, u1, col) => {
+        quad(P(a0, c0, u0), P(a1, c0, u0), P(a1, c0, u1), P(a0, c0, u1), col);
+        quad(P(a1, c1, u0), P(a0, c1, u0), P(a0, c1, u1), P(a1, c1, u1), col);
+        quad(P(a1, c0, u0), P(a1, c1, u0), P(a1, c1, u1), P(a1, c0, u1), col);
+        quad(P(a0, c1, u0), P(a0, c0, u0), P(a0, c0, u1), P(a0, c1, u1), col);
+        quad(P(a0, c0, u1), P(a1, c0, u1), P(a1, c1, u1), P(a0, c1, u1), col);
+      };
+      for (const wx of [-0.56, 0.56]) {
+        for (let k = 0; k < 8; k++) {
+          const a0 = k * Math.PI * 0.25, a1 = (k + 1) * Math.PI * 0.25;
+          const x0o = wx + Math.cos(a0) * 0.31, z0o = 0.31 + Math.sin(a0) * 0.31;
+          const x1o = wx + Math.cos(a1) * 0.31, z1o = 0.31 + Math.sin(a1) * 0.31;
+          const x0i = wx + Math.cos(a0) * 0.24, z0i = 0.31 + Math.sin(a0) * 0.24;
+          const x1i = wx + Math.cos(a1) * 0.24, z1i = 0.31 + Math.sin(a1) * 0.24;
+          quad(P(x0i, -0.028, z0i), P(x0o, -0.028, z0o), P(x1o, -0.028, z1o), P(x1i, -0.028, z1i), TYRE);
+          quad(P(x1i, 0.028, z1i), P(x1o, 0.028, z1o), P(x0o, 0.028, z0o), P(x0i, 0.028, z0i), TYRE);
+          quad(P(x0o, -0.028, z0o), P(x0o, 0.028, z0o), P(x1o, 0.028, z1o), P(x1o, -0.028, z1o), TYRE);
+          if (k % 2 === 0) quad(P(x0i, -0.01, z0i), P(wx, -0.01, 0.31), P(wx, 0.01, 0.31), P(x0i, 0.01, z0i), RIM);
+        }
+        pBox(wx - 0.04, wx + 0.04, -0.04, 0.04, 0.27, 0.35, DARK_C);
+      }
+      // 3D bicycle frame, handlebars, saddle, basket & lights
+      pBox(-0.56, 0.36, -0.03, 0.03, 0.34, 0.72, FRAME);
+      pBox(-0.24, -0.15, -0.03, 0.03, 0.34, 0.84, FRAME);
+      pBox(-0.29, -0.14, -0.07, 0.07, 0.84, 0.89, DARK_C);
+      pBox(0.30, 0.38, -0.26, 0.26, 0.94, 0.99, DARK_C);
+      if (isBubi) pBox(0.42, 0.66, -0.15, 0.15, 0.72, 0.90, DARK_C);
+      pBox(0.62, 0.68, -0.04, 0.04, 0.78, 0.86, HEAD);
+      pBox(-0.84, -0.80, -0.04, 0.04, 0.48, 0.56, TAIL);
+      // 3D animated 2-segment pedaling cyclist (or detached tumbling AI ragdoll when shoved)
+      const drawAiRagdoll = (rr, rJacket, rPants, rHead) => {
+        const rbBox = (lx0, lx1, ly0, ly1, lz0, lz1, col) => {
+          const cp = Math.cos(rr.pitch), sp = Math.sin(rr.pitch), cr = Math.cos(rr.roll), sr = Math.sin(rr.roll);
+          const RP = (lx, ly, lz) => {
+            const x1 = lx * cr - ly * sr, y1 = lx * sr + ly * cr, z1 = lz;
+            const y2 = y1 * cp - z1 * sp, z2 = y1 * sp + z1 * cp;
+            return [rr.x + x1, rr.y + y2, rr.z + z2];
+          };
+          quad(RP(lx0, ly0, lz0), RP(lx1, ly0, lz0), RP(lx1, ly1, lz0), RP(lx0, ly1, lz0), col);
+          quad(RP(lx1, ly0, lz1), RP(lx0, ly0, lz1), RP(lx0, ly1, lz1), RP(lx1, ly1, lz1), col);
+          quad(RP(lx0, ly0, lz1), RP(lx0, ly0, lz0), RP(lx0, ly1, lz0), RP(lx0, ly1, lz1), col);
+          quad(RP(lx1, ly0, lz0), RP(lx1, ly0, lz1), RP(lx1, ly1, lz1), RP(lx1, ly1, lz0), col);
+          quad(RP(lx0, ly1, lz0), RP(lx1, ly1, lz0), RP(lx1, ly1, lz1), RP(lx0, ly1, lz1), col);
+        };
+        const fl = rr.landed ? 0.25 : Math.sin(this.clock * 14 || 0);
+        rbBox(-0.16, 0.16, -0.24, 0.24, -0.14, 0.14, rJacket);
+        rbBox(-0.10, 0.10, 0.24, 0.46, -0.10, 0.10, rHead);
+        for (const sd of [-1, 1]) {
+          const sFl = sd * fl;
+          rbBox(sd * 0.16, sd * 0.34, 0.10 + sFl * 0.2, 0.26 + sFl * 0.2, -0.06 + sFl * 0.25, 0.08 + sFl * 0.25, rJacket);
+          rbBox(sd * 0.05, sd * 0.17, -0.66 - sFl * 0.15, -0.22, -0.08 - sFl * 0.2, 0.08 - sFl * 0.2, rPants);
+        }
+      };
+      if (v.blast && v.blast.rider) {
+        drawAiRagdoll(v.blast.rider, JACKET, PANTS, HELMET);
+        continue;
+      }
+      const thB = v.s * 3.0;
+      const drawAiLeg = (c0, c1, th) => {
+        const fa = -0.18 + Math.cos(th) * 0.15, fu = 0.34 + Math.sin(th) * 0.15;
+        const ha = -0.23, hu = 0.86;
+        const ka = (ha + fa) * 0.5 + 0.16, ku = (hu + fu) * 0.5 + 0.08;
+        pBox(Math.min(ha, ka) - 0.03, Math.max(ha, ka) + 0.03, c0, c1, ku - 0.04, hu, PANTS);
+        pBox(Math.min(ka, fa) - 0.03, Math.max(ka, fa) + 0.03, c0, c1, fu, ku + 0.04, PANTS);
+      };
+      drawAiLeg(-0.14, -0.06, thB);
+      drawAiLeg(0.06, 0.14, thB + Math.PI);
+      pBox(-0.30, 0.06, -0.17, 0.17, 0.84, 1.24, JACKET);
+      for (const sd of [-1, 1]) {
+        quad(P(-0.04, sd * 0.14, 1.15), P(-0.04, sd * 0.19, 1.21), P(0.32, sd * 0.24, 0.99), P(0.32, sd * 0.19, 0.94), JACKET);
+        quad(P(0.32, sd * 0.19, 0.94), P(0.32, sd * 0.24, 0.99), P(-0.04, sd * 0.19, 1.21), P(-0.04, sd * 0.14, 1.15), JACKET);
+      }
+      pBox(-0.04, 0.14, -0.09, 0.09, 1.24, 1.40, SKIN_C);
+      pBox(-0.06, 0.16, -0.11, 0.11, 1.38, 1.50, HELMET);
       continue;
     }
 
-    if (t.kind === "bus") {
-      // A full-size 12 m transit bus: BKK Sky Blue or Volánbusz Yellow livery,
-      // panoramic side window ribbons, large windscreen and roof AC pods
-      const busCol = (v.wi % 3 === 0) ? [0.05, 0.46, 0.78] : (v.wi % 3 === 1) ? [0.92, 0.74, 0.12] : v.col;
-      const roofH = t.hi, winLo = 1.05, winHi = 2.65;
-      for (const sgn of [-1, 1]) {
-        const o = sgn * hw;
-        // lower skirt
-        quad(P(-hl, o, 0.28), P(hl, o, 0.28), P(hl, o, winLo), P(-hl, o, winLo), busCol);
-        // window band
-        quad(P(-hl * 0.96, o, winLo), P(hl * 0.94, o, winLo),
-             P(hl * 0.94, o, winHi), P(-hl * 0.96, o, winHi), GLASSV);
-        // roof cove
-        quad(P(-hl, o, winHi), P(hl, o, winHi), P(hl, o, roofH), P(-hl, o, roofH), WHITE);
-        // wheels: front and rear axles
-        for (const wx of [-hl * 0.58, hl * 0.62])
-          quad(P(wx - 0.44, o * 1.02, 0.05), P(wx + 0.44, o * 1.02, 0.05),
-               P(wx + 0.44, o * 1.02, 0.88), P(wx - 0.44, o * 1.02, 0.88), TYRE);
+    if (t.kind === "scooter") {
+      // 3D Lime / Tier / Dott / Personal E-Scooter with octagonal wheels + full 3D standing rider + backpack & arms
+      const brand = (v.wi + (v.dir > 0 ? 1 : 0)) % 4;
+      const SC_COL = brand === 0 ? [0.30, 0.82, 0.16] : brand === 1 ? [0.08, 0.64, 0.58] : brand === 2 ? [0.12, 0.48, 0.88] : [0.22, 0.23, 0.26];
+      const JACKET = v.col, PANTS = [0.15, 0.17, 0.22], HEAD_C = [0.82, 0.66, 0.54], HAIR_C = [0.18, 0.14, 0.11], DARK_C = [0.14, 0.15, 0.17];
+      const pBox = (a0, a1, c0, c1, u0, u1, col) => {
+        quad(P(a0, c0, u0), P(a1, c0, u0), P(a1, c0, u1), P(a0, c0, u1), col);
+        quad(P(a1, c1, u0), P(a0, c1, u0), P(a0, c1, u1), P(a1, c1, u1), col);
+        quad(P(a1, c0, u0), P(a1, c1, u0), P(a1, c1, u1), P(a1, c0, u1), col);
+        quad(P(a0, c1, u0), P(a0, c0, u0), P(a0, c0, u1), P(a0, c1, u1), col);
+        quad(P(a0, c0, u1), P(a1, c0, u1), P(a1, c1, u1), P(a0, c1, u1), col);
+      };
+      for (const wx of [-0.46, 0.46]) {
+        for (let k = 0; k < 8; k++) {
+          const a0 = k * Math.PI * 0.25, a1 = (k + 1) * Math.PI * 0.25;
+          const x0o = wx + Math.cos(a0) * 0.125, z0o = 0.125 + Math.sin(a0) * 0.125;
+          const x1o = wx + Math.cos(a1) * 0.125, z1o = 0.125 + Math.sin(a1) * 0.125;
+          const x0i = wx + Math.cos(a0) * 0.065, z0i = 0.125 + Math.sin(a0) * 0.065;
+          const x1i = wx + Math.cos(a1) * 0.065, z1i = 0.125 + Math.sin(a1) * 0.065;
+          quad(P(x0i, -0.032, z0i), P(x0o, -0.032, z0o), P(x1o, -0.032, z1o), P(x1i, -0.032, z1i), TYRE);
+          quad(P(x1i, 0.032, z1i), P(x1o, 0.032, z1o), P(x0o, 0.032, z0o), P(x0i, 0.032, z0i), TYRE);
+          quad(P(x0o, -0.032, z0o), P(x0o, 0.032, z0o), P(x1o, 0.032, z1o), P(x1o, -0.032, z1o), TYRE);
+        }
+        pBox(wx - 0.04, wx + 0.04, -0.04, 0.04, 0.08, 0.17, [0.76, 0.78, 0.82]);
       }
-      // roof, front and rear
-      quad(P(-hl, -hw, roofH), P(hl, -hw, roofH), P(hl, hw, roofH), P(-hl, hw, roofH), WHITE);
-      // roof AC pod
-      quad(P(-1.5, -hw * 0.6, roofH + 0.02), P(1.8, -hw * 0.6, roofH + 0.02),
-           P(1.8, hw * 0.6, roofH + 0.32), P(-1.5, hw * 0.6, roofH + 0.32), [0.78, 0.79, 0.80]);
-      // front windscreen & destination board
-      quad(P(hl, -hw, winLo), P(hl, hw, winLo), P(hl, hw, winHi + 0.1), P(hl, -hw, winHi + 0.1), GLASSV);
-      quad(P(hl, -hw, 0.28), P(hl, hw, 0.28), P(hl, hw, winLo), P(hl, -hw, winLo), busCol);
-      quad(P(hl, -hw, winHi + 0.1), P(hl, hw, winHi + 0.1), P(hl, hw, roofH), P(hl, -hw, roofH), [0.12, 0.13, 0.14]);
-      // rear
-      quad(P(-hl, -hw, 0.28), P(-hl, hw, 0.28), P(-hl, hw, roofH), P(-hl, -hw, roofH), busCol);
+      // 3D footboard deck + angled steering column + T-bar + lamps
+      pBox(-0.48, 0.38, -0.11, 0.11, 0.11, 0.16, SC_COL);
+      pBox(0.28, 0.39, -0.03, 0.03, 0.16, 1.14, SC_COL);
+      pBox(0.26, 0.33, -0.22, 0.22, 1.12, 1.17, DARK_C);
+      pBox(0.36, 0.41, -0.03, 0.03, 1.02, 1.10, HEAD);
+      pBox(-0.52, -0.48, -0.03, 0.03, 0.14, 0.22, TAIL);
+      if (v.blast && v.blast.rider) {
+        const rr = v.blast.rider;
+        const rbBox = (lx0, lx1, ly0, ly1, lz0, lz1, col) => {
+          const cp = Math.cos(rr.pitch), sp = Math.sin(rr.pitch), cr = Math.cos(rr.roll), sr = Math.sin(rr.roll);
+          const RP = (lx, ly, lz) => {
+            const x1 = lx * cr - ly * sr, y1 = lx * sr + ly * cr, z1 = lz;
+            const y2 = y1 * cp - z1 * sp, z2 = y1 * sp + z1 * cp;
+            return [rr.x + x1, rr.y + y2, rr.z + z2];
+          };
+          quad(RP(lx0, ly0, lz0), RP(lx1, ly0, lz0), RP(lx1, ly1, lz0), RP(lx0, ly1, lz0), col);
+          quad(RP(lx1, ly0, lz1), RP(lx0, ly0, lz1), RP(lx0, ly1, lz1), RP(lx1, ly1, lz1), col);
+          quad(RP(lx0, ly0, lz1), RP(lx0, ly0, lz0), RP(lx0, ly1, lz0), RP(lx0, ly1, lz1), col);
+          quad(RP(lx1, ly0, lz0), RP(lx1, ly0, lz1), RP(lx1, ly1, lz1), RP(lx1, ly1, lz0), col);
+          quad(RP(lx0, ly1, lz0), RP(lx1, ly1, lz0), RP(lx1, ly1, lz1), RP(lx0, ly1, lz1), col);
+        };
+        const fl = rr.landed ? 0.25 : Math.sin(this.clock * 14 || 0);
+        rbBox(-0.16, 0.16, -0.24, 0.24, -0.14, 0.14, JACKET);
+        rbBox(-0.10, 0.10, 0.24, 0.46, -0.10, 0.10, HEAD_C);
+        for (const sd of [-1, 1]) {
+          const sFl = sd * fl;
+          rbBox(sd * 0.16, sd * 0.34, 0.10 + sFl * 0.2, 0.26 + sFl * 0.2, -0.06 + sFl * 0.25, 0.08 + sFl * 0.25, JACKET);
+          rbBox(sd * 0.05, sd * 0.17, -0.66 - sFl * 0.15, -0.22, -0.08 - sFl * 0.2, 0.08 - sFl * 0.2, PANTS);
+        }
+        continue;
+      }
+      // 3D standing rider: staggered legs, torso, backpack, reaching arms, head + hair
+      pBox(-0.20, -0.02, -0.12, -0.01, 0.16, 0.86, PANTS);
+      pBox(-0.08, 0.10, 0.01, 0.12, 0.16, 0.86, PANTS);
+      pBox(-0.20, 0.08, -0.16, 0.16, 0.86, 1.38, JACKET);
+      pBox(-0.28, -0.19, -0.13, 0.13, 0.94, 1.32, [0.18, 0.20, 0.25]); // commuter backpack
+      for (const sd of [-1, 1]) {
+        quad(P(0.04, sd * 0.13, 1.26), P(0.04, sd * 0.18, 1.32), P(0.28, sd * 0.20, 1.17), P(0.28, sd * 0.15, 1.12), JACKET);
+        quad(P(0.28, sd * 0.15, 1.12), P(0.28, sd * 0.20, 1.17), P(0.04, sd * 0.18, 1.32), P(0.04, sd * 0.13, 1.26), JACKET);
+      }
+      pBox(-0.10, 0.08, -0.10, 0.10, 1.38, 1.56, HEAD_C);
+      pBox(-0.12, 0.09, -0.105, 0.105, 1.53, 1.62, HAIR_C);
+      continue;
+    }
+
+    if (t.kind === "bus" || t.kind === "bus_artic") {
+      // Detailed low-floor BKK Mercedes Citaro / Solaris Urbino / Conecto G 18m (with true hinged articulation + flexing bellows)
+      const isArtic = t.kind === "bus_artic";
+      const isRegional = !w0 || !w0.cityTile || (w0.cls <= 1 && v.wi % 6 === 0);
+      const isArriva = !isRegional && ((v.wi + (v.dir > 0 ? 0 : 1)) % 3 === 0);
+      const busCol = isRegional ? [0.92, 0.72, 0.12] : [0.07, 0.56, 0.88];
+      const beltCol = isArriva ? [0.08, 0.24, 0.44] : busCol;
+      const BUMP = [0.18, 0.20, 0.22], DARK = [0.08, 0.09, 0.11], RIM = [0.76, 0.78, 0.82];
+      const BUS_GLASS = night > 0.5 ? [0.30, 0.28, 0.21] : [0.09, 0.14, 0.21];
+      const BUS_HEAD = [1.6, 1.55, 1.35], AMBER_SIGN = [1.35, 0.88, 0.20], AMBER_IND = [1.15, 0.65, 0.10];
+      const BUS_TAIL = v.v < 1.0 ? [2.1, 0.16, 0.12] : [1.35, 0.12, 0.10];
+      const ROOF_WHITE = [0.88, 0.89, 0.91], ROOF_CROWN = [0.80, 0.82, 0.84], AC_COL = [0.74, 0.76, 0.78];
+
+      const roofH = t.hi, skirtLo = 0.22, skirtHi = 0.44, bodyHi = 1.08, winHi = 2.62;
+      const coveMid = 2.84, coveHi = 3.05, archR = 0.62, archTop = 0.96;
+
+      const drawBusModule = (mP, x0Sec, x1Sec, hasFront, hasRear, axles, doors, pillars, acList) => {
+        const frontNose = x1Sec - 0.05, frontTop = x1Sec - 0.22, headTop = x1Sec - 0.28, crownFront = x1Sec - 0.52;
+        const mSideQuad = (yOff, ax0, ax1, z0, z1, col) => quad(mP(ax0, yOff, z0), mP(ax1, yOff, z0), mP(ax1, yOff, z1), mP(ax0, yOff, z1), col);
+        const mBox3 = (ax0, ax1, y0, y1, z0, z1, col) => {
+          quad(mP(ax0, y0, z0), mP(ax1, y0, z0), mP(ax1, y0, z1), mP(ax0, y0, z1), col);
+          quad(mP(ax0, y1, z0), mP(ax1, y1, z0), mP(ax1, y1, z1), mP(ax0, y1, z1), col);
+          quad(mP(ax1, y0, z0), mP(ax1, y1, z0), mP(ax1, y1, z1), mP(ax1, y0, z1), col);
+          quad(mP(ax0, y0, z0), mP(ax0, y1, z0), mP(ax0, y1, z1), mP(ax0, y0, z1), col);
+          quad(mP(ax0, y0, z1), mP(ax1, y0, z1), mP(ax1, y1, z1), mP(ax0, y1, z1), col);
+          quad(mP(ax0, y0, z0), mP(ax1, y0, z0), mP(ax1, y1, z0), mP(ax0, y1, z0), col);
+        };
+        for (const sgn of [-1, 1]) {
+          const o = sgn * hw, covW = sgn * hw * 0.86, crnW = sgn * hw * 0.72;
+          const spans = [];
+          let curX = x0Sec;
+          const cutPts = axles.map(ax => [ax - archR, ax + archR]);
+          if (sgn === 1) for (const [d0, d1] of doors) cutPts.push([d0, d1]);
+          cutPts.sort((a, b) => a[0] - b[0]);
+          for (const [c0, c1] of cutPts) {
+            if (c0 > curX + 0.02) spans.push([curX, c0]);
+            curX = Math.max(curX, c1);
+          }
+          if (x1Sec > curX + 0.02) spans.push([curX, x1Sec]);
+          for (const [sx0, sx1] of spans) {
+            const topX1 = hasFront && Math.abs(sx1 - x1Sec) < 0.01 ? frontNose : sx1;
+            mSideQuad(o, sx0, sx1, skirtLo, skirtHi, BUMP);
+            quad(mP(sx0, o, skirtHi), mP(sx1, o, skirtHi), mP(topX1, o, bodyHi), mP(sx0, o, bodyHi), beltCol);
+          }
+          for (const wx of axles) {
+            mSideQuad(o, wx - archR, wx + archR, archTop, bodyHi, busCol);
+            mSideQuad(o - sgn * 0.16, wx - archR, wx + archR, skirtLo, archTop, DARK);
+            quad(mP(wx - archR, o - sgn * 0.16, archTop), mP(wx + archR, o - sgn * 0.16, archTop),
+              mP(wx + archR, o, archTop), mP(wx - archR, o, archTop), DARK);
+            mSideQuad(o + sgn * 0.015, wx - archR - 0.03, wx + archR + 0.03, archTop, archTop + 0.06, BUMP);
+            const to = o - sgn * 0.03, ti = o - sgn * 0.15, tr = 0.44, tb = 0.28;
+            mSideQuad(to, wx - tr, wx + tr, 0.17, 0.75, TYRE);
+            quad(mP(wx - tb, to, 0.02), mP(wx + tb, to, 0.02), mP(wx + tr, to, 0.17), mP(wx - tr, to, 0.17), TYRE);
+            quad(mP(wx - tr, to, 0.75), mP(wx + tr, to, 0.75), mP(wx + tb, to, 0.90), mP(wx - tb, to, 0.90), TYRE);
+            quad(mP(wx - tr, to, 0.17), mP(wx - tr, ti, 0.17), mP(wx - tr, ti, 0.75), mP(wx - tr, to, 0.75), TYRE);
+            quad(mP(wx + tr, to, 0.17), mP(wx + tr, ti, 0.17), mP(wx + tr, ti, 0.75), mP(wx + tr, to, 0.75), TYRE);
+            quad(mP(wx - tb, to, 0.90), mP(wx + tb, to, 0.90), mP(wx + tb, ti, 0.90), mP(wx - tb, ti, 0.90), TYRE);
+            mSideQuad(o - sgn * 0.016, wx - 0.23, wx + 0.23, 0.23, 0.69, RIM);
+            mSideQuad(o - sgn * 0.005, wx - 0.09, wx + 0.09, 0.37, 0.55, DARK);
+          }
+          const gStart = hasRear ? x0Sec + 0.24 : x0Sec;
+          const gEnd = hasFront ? frontTop : x1Sec;
+          if (sgn === 1) {
+            let gc = gStart;
+            for (const [d0, d1] of doors) {
+              if (d0 > gc + 0.02) quad(mP(gc, o - sgn * 0.005, bodyHi), mP(d0, o - sgn * 0.005, bodyHi), mP(d0, o - sgn * 0.005, winHi), mP(gc, o - sgn * 0.005, winHi), BUS_GLASS);
+              gc = Math.max(gc, d1);
+            }
+            if (gEnd > gc + 0.01) {
+              const bx1 = hasFront ? frontNose : gEnd;
+              quad(mP(gc, o - sgn * 0.005, bodyHi), mP(bx1, o - sgn * 0.005, bodyHi), mP(gEnd, o - sgn * 0.005, winHi), mP(gc, o - sgn * 0.005, winHi), BUS_GLASS);
+            }
+            for (const [d0, d1] of doors) {
+              const dm = (d0 + d1) * 0.5;
+              mSideQuad(o, d0, d1, skirtLo, 0.32, BUMP);
+              mSideQuad(o, d0, d1, 2.54, winHi, DARK);
+              mSideQuad(o - sgn * 0.018, d0 + 0.04, dm - 0.025, 0.32, 2.54, BUS_GLASS);
+              mSideQuad(o - sgn * 0.018, dm + 0.025, d1 - 0.04, 0.32, 2.54, BUS_GLASS);
+              mSideQuad(o, d0, d0 + 0.05, 0.32, 2.54, DARK);
+              mSideQuad(o, dm - 0.025, dm + 0.025, 0.32, 2.54, DARK);
+              mSideQuad(o, d1 - 0.05, d1, 0.32, 2.54, DARK);
+              mSideQuad(o - sgn * 0.008, d0 + 0.04, d1 - 0.04, 0.32, 0.40, BUMP);
+            }
+          } else {
+            const bx1 = hasFront ? frontNose : gEnd;
+            quad(mP(gStart, o - sgn * 0.005, bodyHi), mP(bx1, o - sgn * 0.005, bodyHi), mP(gEnd, o - sgn * 0.005, winHi), mP(gStart, o - sgn * 0.005, winHi), BUS_GLASS);
+          }
+          if (hasRear) mSideQuad(o, x0Sec, x0Sec + 0.24, bodyHi, winHi, busCol);
+          for (const px of pillars) mSideQuad(o + sgn * 0.014, px - 0.08, px + 0.08, bodyHi, winHi, DARK);
+          const fCovTop = hasFront ? frontTop : x1Sec, fCovHead = hasFront ? headTop : x1Sec, fCrown = hasFront ? crownFront + 0.10 : x1Sec;
+          if (hasFront) {
+            quad(mP(frontNose - 0.14, o + sgn * 0.012, 1.02), mP(frontNose, o + sgn * 0.012, 1.02),
+              mP(frontTop, o + sgn * 0.012, 2.52), mP(frontTop - 0.14, o + sgn * 0.012, 2.52), DARK);
+            quad(mP(frontNose - 0.06, o, 2.26), mP(frontNose + 0.16, o + sgn * 0.18, 2.30),
+              mP(frontNose + 0.16, o + sgn * 0.18, 2.35), mP(frontNose - 0.06, o, 2.32), DARK);
+            mBox3(frontNose + 0.12, frontNose + 0.25, o + sgn * 0.11, o + sgn * 0.24, 1.88, 2.34, BUMP);
+          }
+          quad(mP(x0Sec, o, winHi), mP(fCovTop, o, winHi), mP(fCovHead, o, coveMid), mP(x0Sec, o, coveMid), ROOF_WHITE);
+          quad(mP(x0Sec, o, coveMid), mP(fCovHead, o, coveMid), mP(fCrown, covW, coveHi), mP(x0Sec, covW, coveHi), ROOF_WHITE);
+          quad(mP(x0Sec, covW, coveHi), mP(fCrown, covW, coveHi), mP(hasFront ? crownFront : x1Sec, crnW, roofH), mP(x0Sec, crnW, roofH), ROOF_CROWN);
+        }
+        quad(mP(x0Sec, -hw * 0.72, roofH), mP(hasFront ? crownFront : x1Sec, -hw * 0.72, roofH),
+          mP(hasFront ? crownFront : x1Sec, hw * 0.72, roofH), mP(x0Sec, hw * 0.72, roofH), ROOF_CROWN);
+        for (const acX of acList) {
+          mBox3(acX - 1.15, acX + 1.15, -hw * 0.56, hw * 0.56, roofH, roofH + 0.20, AC_COL);
+          quad(mP(acX - 0.85, -hw * 0.34, roofH + 0.21), mP(acX + 0.85, -hw * 0.34, roofH + 0.21),
+            mP(acX + 0.85, hw * 0.34, roofH + 0.21), mP(acX - 0.85, hw * 0.34, roofH + 0.21), DARK);
+        }
+        if (hasFront) {
+          quad(mP(x1Sec, -hw, skirtLo), mP(x1Sec, hw, skirtLo), mP(x1Sec, hw, skirtHi), mP(x1Sec, -hw, skirtHi), BUMP);
+          quad(mP(x1Sec, -hw, skirtHi), mP(x1Sec, hw, skirtHi), mP(frontNose, hw, 1.02), mP(frontNose, -hw, 1.02), busCol);
+          quad(mP(x1Sec, -0.52, 0.50), mP(x1Sec, 0.52, 0.50), mP(frontNose + 0.03, 0.48, 0.76), mP(frontNose + 0.03, -0.48, 0.76), DARK);
+          for (const lx of [-hw + 0.28, hw - 0.28]) {
+            quad(mP(x1Sec + 0.01, lx - 0.15, 0.50), mP(x1Sec + 0.01, lx + 0.15, 0.50),
+              mP(frontNose + 0.04, lx + 0.15, 0.70), mP(frontNose + 0.04, lx - 0.15, 0.70), BUS_HEAD);
+          }
+          quad(mP(frontNose, -hw + 0.06, 1.02), mP(frontNose, hw - 0.06, 1.02), mP(frontTop, hw - 0.06, 2.52), mP(frontTop, -hw + 0.06, 2.52), BUS_GLASS);
+          quad(mP(frontTop, -hw, 2.52), mP(frontTop, hw, 2.52), mP(headTop, hw, 2.88), mP(headTop, -hw, 2.88), DARK);
+          quad(mP(frontTop + 0.01, -0.56, 2.58), mP(frontTop + 0.01, 0.56, 2.58), mP(headTop + 0.04, 0.56, 2.82), mP(headTop + 0.04, -0.56, 2.82), AMBER_SIGN);
+          quad(mP(headTop, -hw, 2.88), mP(headTop, hw, 2.88), mP(crownFront, hw * 0.72, roofH), mP(crownFront, -hw * 0.72, roofH), ROOF_WHITE);
+        } else {
+          quad(mP(x1Sec, -hw, skirtHi), mP(x1Sec, hw, skirtHi), mP(x1Sec, hw, coveMid), mP(x1Sec, -hw, coveMid), DARK);
+        }
+        if (hasRear) {
+          quad(mP(x0Sec, -hw, skirtLo), mP(x0Sec, hw, skirtLo), mP(x0Sec, hw, skirtHi), mP(x0Sec, -hw, skirtHi), BUMP);
+          quad(mP(x0Sec, -hw, skirtHi), mP(x0Sec, hw, skirtHi), mP(x0Sec, hw, 2.02), mP(x0Sec, -hw, 2.02), busCol);
+          quad(mP(x0Sec, -hw, 2.02), mP(x0Sec, -hw + 0.20, 2.02), mP(x0Sec, -hw + 0.20, winHi), mP(x0Sec, -hw, winHi), busCol);
+          quad(mP(x0Sec, hw - 0.20, 2.02), mP(x0Sec, hw, 2.02), mP(x0Sec, hw, winHi), mP(x0Sec, hw - 0.20, winHi), busCol);
+          quad(mP(x0Sec, -hw + 0.20, 2.02), mP(x0Sec, hw - 0.20, 2.02), mP(x0Sec, hw - 0.20, winHi), mP(x0Sec, -hw + 0.20, winHi), BUS_GLASS);
+          quad(mP(x0Sec, -hw, winHi), mP(x0Sec, hw, winHi), mP(x0Sec, hw * 0.86, coveHi), mP(x0Sec, -hw * 0.86, coveHi), ROOF_WHITE);
+          quad(mP(x0Sec, -hw * 0.86, coveHi), mP(x0Sec, hw * 0.86, coveHi), mP(x0Sec, hw * 0.72, roofH), mP(x0Sec, -hw * 0.72, roofH), ROOF_CROWN);
+          for (const gz of [0.56, 0.70, 0.84, 0.98]) {
+            quad(mP(x0Sec - 0.015, -0.78, gz), mP(x0Sec - 0.015, 0.78, gz), mP(x0Sec - 0.015, 0.78, gz + 0.06), mP(x0Sec - 0.015, -0.78, gz + 0.06), DARK);
+          }
+          for (const rx of [-hw + 0.19, hw - 0.19]) {
+            quad(mP(x0Sec - 0.02, rx - 0.09, 0.56), mP(x0Sec - 0.02, rx + 0.09, 0.56), mP(x0Sec - 0.02, rx + 0.09, 1.00), mP(x0Sec - 0.02, rx - 0.09, 1.00), BUS_TAIL);
+            quad(mP(x0Sec - 0.02, rx - 0.09, 1.02), mP(x0Sec - 0.02, rx + 0.09, 1.02), mP(x0Sec - 0.02, rx + 0.09, 1.16), mP(x0Sec - 0.02, rx - 0.09, 1.16), AMBER_IND);
+          }
+        } else {
+          quad(mP(x0Sec, -hw, skirtHi), mP(x0Sec, hw, skirtHi), mP(x0Sec, hw, coveMid), mP(x0Sec, -hw, coveMid), DARK);
+        }
+      };
+
+      if (isArtic) {
+        drawBusModule(P, -1.6, hl, true, false, [-0.3, hl - 2.6], [[1.2, 2.4], [4.5, 5.7], [hl - 2.3, hl - 1.1]], [0.6, 2.5, 4.4, 6.2], [0.8, 4.6]);
+        const tYaw = !v.blast && v.trailerYaw != null ? v.trailerYaw : Math.atan2(fx, fz);
+        const tfx = Math.sin(tYaw), tfz = Math.cos(tYaw), trx = -tfz, trz = tfx;
+        const pivX = q.x - fx * 1.9, pivZ = q.z - fz * 1.9, pivY = y - 1.9 * slopeY;
+        const Pr = (along, across, up) => [pivX + tfx * along + trx * across, pivY + along * slopeY + up, pivZ + tfz * along + trz * across];
+        // Flexing accordion bellows stitched directly between front tail (-1.6) and trailer hitch (-0.35)
+        const B_DARK = [0.15, 0.16, 0.18], bw = hw * 0.86;
+        quad(P(-1.6, -bw, skirtHi), Pr(-0.35, -bw, skirtHi), Pr(-0.35, -bw, coveMid), P(-1.6, -bw, coveMid), B_DARK);
+        quad(Pr(-0.35, bw, skirtHi), P(-1.6, bw, skirtHi), P(-1.6, bw, coveMid), Pr(-0.35, bw, coveMid), B_DARK);
+        quad(P(-1.6, -bw, coveMid), Pr(-0.35, -bw, coveMid), Pr(-0.35, bw, coveMid), P(-1.6, bw, coveMid), B_DARK);
+        drawBusModule(Pr, -7.0, -0.35, false, true, [-4.8], [[-3.3, -2.1]], [-5.5, -1.6], [-3.8]);
+      } else {
+        drawBusModule(P, -hl, hl, true, true, [-hl * 0.56, hl - 2.6], [[-5.58, -4.32], [-0.66, 0.66], [4.30, 5.56]], [-4.16, -2.56, -0.82, 0.82, 2.48, 4.16], [-2.4, 1.8]);
+      }
     } else if (t.kind === "biker") {
       // Motorcyclist with detailed motorcycle, wheels, handlebars, and rider in helmet & jacket
       const BIKE_CHASSIS = [0.18, 0.18, 0.20], HELMET = v.col, JACKET = [0.16, 0.22, 0.32];
@@ -1366,34 +2047,34 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
       // Front and rear wheels
       for (const wx of [-hl * 0.65, hl * 0.65]) {
         quad(P(wx - 0.30, 0, 0.05), P(wx + 0.30, 0, 0.05),
-             P(wx + 0.30, 0, 0.65), P(wx - 0.30, 0, 0.65), TYRE);
+          P(wx + 0.30, 0, 0.65), P(wx - 0.30, 0, 0.65), TYRE);
       }
       // Fuel tank & central bike frame
       quad(P(-hl * 0.4, -0.18, 0.45), P(hl * 0.3, -0.18, 0.45),
-           P(hl * 0.3, 0.18, 0.45), P(-hl * 0.4, 0.18, 0.45), BIKE_CHASSIS);
+        P(hl * 0.3, 0.18, 0.45), P(-hl * 0.4, 0.18, 0.45), BIKE_CHASSIS);
       quad(P(-hl * 0.2, -0.18, 0.45), P(hl * 0.2, -0.18, 0.45),
-           P(hl * 0.2, -0.18, 0.85), P(-hl * 0.2, -0.18, 0.85), v.col);
+        P(hl * 0.2, -0.18, 0.85), P(-hl * 0.2, -0.18, 0.85), v.col);
       quad(P(hl * 0.2, 0.18, 0.45), P(-hl * 0.2, 0.18, 0.45),
-           P(-hl * 0.2, 0.18, 0.85), P(hl * 0.2, 0.18, 0.85), v.col);
+        P(-hl * 0.2, 0.18, 0.85), P(hl * 0.2, 0.18, 0.85), v.col);
       quad(P(-hl * 0.2, -0.18, 0.85), P(hl * 0.2, -0.18, 0.85),
-           P(hl * 0.2, 0.18, 0.85), P(-hl * 0.2, 0.18, 0.85), v.col);
+        P(hl * 0.2, 0.18, 0.85), P(-hl * 0.2, 0.18, 0.85), v.col);
       // Handlebars
       quad(P(hl * 0.25, -0.36, 0.88), P(hl * 0.25, 0.36, 0.88),
-           P(hl * 0.25, 0.36, 0.94), P(hl * 0.25, -0.36, 0.94), CHROME);
+        P(hl * 0.25, 0.36, 0.94), P(hl * 0.25, -0.36, 0.94), CHROME);
       // Rider Body & Legs (leaned forward)
       quad(P(-hl * 0.35, -0.22, 0.65), P(hl * 0.05, -0.22, 0.75),
-           P(hl * 0.05, 0.22, 0.75), P(-hl * 0.35, 0.22, 0.65), JACKET);
+        P(hl * 0.05, 0.22, 0.75), P(-hl * 0.35, 0.22, 0.65), JACKET);
       quad(P(-hl * 0.35, -0.20, 0.75), P(0, -0.20, 1.25),
-           P(0, 0.20, 1.25), P(-hl * 0.35, 0.20, 0.75), JACKET);
+        P(0, 0.20, 1.25), P(-hl * 0.35, 0.20, 0.75), JACKET);
       // Helmet with dark visor
       quad(P(-0.15, -0.16, 1.25), P(0.15, -0.16, 1.25),
-           P(0.15, 0.16, 1.25), P(-0.15, 0.16, 1.25), HELMET);
+        P(0.15, 0.16, 1.25), P(-0.15, 0.16, 1.25), HELMET);
       quad(P(-0.14, -0.14, 1.25), P(0.14, -0.14, 1.25),
-           P(0.14, -0.14, 1.55), P(-0.14, -0.14, 1.55), HELMET);
+        P(0.14, -0.14, 1.55), P(-0.14, -0.14, 1.55), HELMET);
       quad(P(0.14, 0.14, 1.25), P(-0.14, 0.14, 1.25),
-           P(-0.14, 0.14, 1.55), P(0.14, 0.14, 1.55), HELMET);
+        P(-0.14, 0.14, 1.55), P(0.14, 0.14, 1.55), HELMET);
       quad(P(0.15, -0.14, 1.30), P(0.15, 0.14, 1.30),
-           P(0.15, 0.14, 1.48), P(0.15, -0.14, 1.48), [0.08, 0.09, 0.10]);
+        P(0.15, 0.14, 1.48), P(0.15, -0.14, 1.48), [0.08, 0.09, 0.10]);
     } else if (t.kind === "hatchback") {
       // Sloped rear tailgate hatchback
       const bonnet = hl * 0.30, cowl = hl * 0.25, rearCowl = -hl * 0.30, tailgate = -hl * 0.88;
@@ -1402,19 +2083,19 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         const o = sgn * hw;
         quad(P(-hl, o, 0.24), P(hl, o, 0.24), P(hl, o, waistH), P(-hl, o, waistH), v.col);
         quad(P(rearCowl, o * 0.94, waistH), P(cowl, o * 0.94, waistH),
-             P(cowl * 0.6, o * 0.84, roofH), P(rearCowl * 0.85, o * 0.84, roofH), GLASSV);
+          P(cowl * 0.6, o * 0.84, roofH), P(rearCowl * 0.85, o * 0.84, roofH), GLASSV);
         for (const wx of [-hl * 0.62, hl * 0.62])
           quad(P(wx - 0.32, o * 1.02, 0.05), P(wx + 0.32, o * 1.02, 0.05),
-               P(wx + 0.32, o * 1.02, 0.60), P(wx - 0.32, o * 1.02, 0.60), TYRE);
+            P(wx + 0.32, o * 1.02, 0.60), P(wx - 0.32, o * 1.02, 0.60), TYRE);
       }
       quad(P(bonnet, -hw, waistH), P(hl, -hw, waistH * 0.86), P(hl, hw, waistH * 0.86), P(bonnet, hw, waistH), v.col);
       quad(P(cowl * 0.4, -hw * 0.88, roofH), P(bonnet, -hw * 0.94, waistH),
-           P(bonnet, hw * 0.94, waistH), P(cowl * 0.4, hw * 0.88, roofH), GLASSV);
+        P(bonnet, hw * 0.94, waistH), P(cowl * 0.4, hw * 0.88, roofH), GLASSV);
       quad(P(rearCowl * 0.7, -hw * 0.85, roofH), P(cowl * 0.4, -hw * 0.85, roofH),
-           P(cowl * 0.4, hw * 0.85, roofH), P(rearCowl * 0.7, hw * 0.85, roofH), v.col);
+        P(cowl * 0.4, hw * 0.85, roofH), P(rearCowl * 0.7, hw * 0.85, roofH), v.col);
       // Slanted rear tailgate glass
       quad(P(tailgate, -hw * 0.90, waistH), P(rearCowl * 0.7, -hw * 0.85, roofH),
-           P(rearCowl * 0.7, hw * 0.85, roofH), P(tailgate, hw * 0.90, waistH), GLASSV);
+        P(rearCowl * 0.7, hw * 0.85, roofH), P(tailgate, hw * 0.90, waistH), GLASSV);
       quad(P(-hl, -hw, 0.24), P(tailgate, -hw, waistH), P(tailgate, hw, waistH), P(-hl, hw, 0.24), v.col);
       quad(P(hl, -hw, 0.24), P(hl, hw, 0.24), P(hl, hw, waistH * 0.86), P(hl, -hw, waistH * 0.86), v.col);
     } else if (t.kind === "suv") {
@@ -1425,24 +2106,24 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         const o = sgn * hw;
         quad(P(-hl, o, 0.32), P(hl, o, 0.32), P(hl, o, waistH), P(-hl, o, waistH), v.col);
         quad(P(rearCowl, o * 0.95, waistH), P(cowl, o * 0.95, waistH),
-             P(cowl * 0.7, o * 0.88, roofH), P(rearCowl, o * 0.88, roofH), GLASSV);
+          P(cowl * 0.7, o * 0.88, roofH), P(rearCowl, o * 0.88, roofH), GLASSV);
         for (const wx of [-hl * 0.65, hl * 0.65])
           quad(P(wx - 0.40, o * 1.02, 0.05), P(wx + 0.40, o * 1.02, 0.05),
-               P(wx + 0.40, o * 1.02, 0.76), P(wx - 0.40, o * 1.02, 0.76), TYRE);
+            P(wx + 0.40, o * 1.02, 0.76), P(wx - 0.40, o * 1.02, 0.76), TYRE);
       }
       quad(P(bonnet, -hw, waistH), P(hl, -hw, waistH * 0.92), P(hl, hw, waistH * 0.92), P(bonnet, hw, waistH), v.col);
       quad(P(cowl * 0.5, -hw * 0.90, roofH), P(bonnet, -hw * 0.96, waistH),
-           P(bonnet, hw * 0.96, waistH), P(cowl * 0.5, hw * 0.90, roofH), GLASSV);
+        P(bonnet, hw * 0.96, waistH), P(cowl * 0.5, hw * 0.90, roofH), GLASSV);
       quad(P(rearCowl, -hw * 0.88, roofH), P(cowl * 0.5, -hw * 0.88, roofH),
-           P(cowl * 0.5, hw * 0.88, roofH), P(rearCowl, hw * 0.88, roofH), v.col);
+        P(cowl * 0.5, hw * 0.88, roofH), P(rearCowl, hw * 0.88, roofH), v.col);
       quad(P(-hl * 0.95, -hw * 0.92, waistH), P(rearCowl, -hw * 0.88, roofH),
-           P(rearCowl, hw * 0.88, roofH), P(-hl * 0.95, hw * 0.92, waistH), GLASSV);
+        P(rearCowl, hw * 0.88, roofH), P(-hl * 0.95, hw * 0.92, waistH), GLASSV);
       quad(P(-hl, -hw, 0.32), P(-hl, hw, 0.32), P(-hl, hw, waistH), P(-hl, -hw, waistH), v.col);
       quad(P(hl, -hw, 0.32), P(hl, hw, 0.32), P(hl, hw, waistH * 0.92), P(hl, -hw, waistH * 0.92), v.col);
       // Silver roof rack bars
       for (const ro of [-hw * 0.75, hw * 0.75]) {
         quad(P(rearCowl + 0.2, ro, roofH + 0.08), P(cowl * 0.3, ro, roofH + 0.08),
-             P(cowl * 0.3, ro, roofH + 0.14), P(rearCowl + 0.2, ro, roofH + 0.14), [0.85, 0.87, 0.90]);
+          P(cowl * 0.3, ro, roofH + 0.14), P(rearCowl + 0.2, ro, roofH + 0.14), [0.85, 0.87, 0.90]);
       }
     } else if (t.kind === "sports") {
       // Low-slung aerodynamic sports car with rear spoiler
@@ -1452,22 +2133,22 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         const o = sgn * hw;
         quad(P(-hl, o, 0.18), P(hl, o, 0.18), P(hl, o, waistH), P(-hl, o, waistH), v.col);
         quad(P(rearCowl, o * 0.92, waistH), P(cowl, o * 0.92, waistH),
-             P(cowl * 0.4, o * 0.80, roofH), P(rearCowl * 0.7, o * 0.80, roofH), GLASSV);
+          P(cowl * 0.4, o * 0.80, roofH), P(rearCowl * 0.7, o * 0.80, roofH), GLASSV);
         for (const wx of [-hl * 0.66, hl * 0.66])
           quad(P(wx - 0.35, o * 1.02, 0.05), P(wx + 0.35, o * 1.02, 0.05),
-               P(wx + 0.35, o * 1.02, 0.58), P(wx - 0.35, o * 1.02, 0.58), TYRE);
+            P(wx + 0.35, o * 1.02, 0.58), P(wx - 0.35, o * 1.02, 0.58), TYRE);
       }
       quad(P(bonnet, -hw, waistH), P(hl, -hw, waistH * 0.75), P(hl, hw, waistH * 0.75), P(bonnet, hw, waistH), v.col);
       quad(P(0, -hw * 0.84, roofH), P(bonnet, -hw * 0.92, waistH),
-           P(bonnet, hw * 0.92, waistH), P(0, hw * 0.84, roofH), GLASSV);
+        P(bonnet, hw * 0.92, waistH), P(0, hw * 0.84, roofH), GLASSV);
       quad(P(rearCowl * 0.7, -hw * 0.80, roofH), P(0, -hw * 0.80, roofH),
-           P(0, hw * 0.80, roofH), P(rearCowl * 0.7, hw * 0.80, roofH), v.col);
+        P(0, hw * 0.80, roofH), P(rearCowl * 0.7, hw * 0.80, roofH), v.col);
       quad(P(boot, -hw * 0.88, waistH), P(rearCowl * 0.7, -hw * 0.80, roofH),
-           P(rearCowl * 0.7, hw * 0.80, roofH), P(boot, hw * 0.88, waistH), GLASSV);
+        P(rearCowl * 0.7, hw * 0.80, roofH), P(boot, hw * 0.88, waistH), GLASSV);
       quad(P(-hl, -hw, waistH * 0.85), P(boot, -hw, waistH), P(boot, hw, waistH), P(-hl, hw, waistH * 0.85), v.col);
       // Rear Wing Spoiler
       quad(P(-hl * 0.92, -hw * 0.85, waistH + 0.28), P(-hl * 0.75, -hw * 0.85, waistH + 0.28),
-           P(-hl * 0.75, hw * 0.85, waistH + 0.28), P(-hl * 0.92, hw * 0.85, waistH + 0.28), [0.15, 0.15, 0.16]);
+        P(-hl * 0.75, hw * 0.85, waistH + 0.28), P(-hl * 0.92, hw * 0.85, waistH + 0.28), [0.15, 0.15, 0.16]);
     } else if (t.kind === "small") {
       // Small city minicar (Trabant / Fiat style)
       const bonnet = hl * 0.25, cowl = hl * 0.20, rearCowl = -hl * 0.75;
@@ -1476,19 +2157,19 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         const o = sgn * hw;
         quad(P(-hl, o, 0.22), P(hl, o, 0.22), P(hl, o, waistH), P(-hl, o, waistH), v.col);
         quad(P(rearCowl, o * 0.92, waistH), P(cowl, o * 0.92, waistH),
-             P(cowl * 0.7, o * 0.84, roofH), P(rearCowl, o * 0.84, roofH), GLASSV);
+          P(cowl * 0.7, o * 0.84, roofH), P(rearCowl, o * 0.84, roofH), GLASSV);
         for (const wx of [-hl * 0.60, hl * 0.60])
           quad(P(wx - 0.28, o * 1.02, 0.05), P(wx + 0.28, o * 1.02, 0.05),
-               P(wx + 0.28, o * 1.02, 0.52), P(wx - 0.28, o * 1.02, 0.52), TYRE);
+            P(wx + 0.28, o * 1.02, 0.52), P(wx - 0.28, o * 1.02, 0.52), TYRE);
       }
       quad(P(bonnet, -hw, waistH), P(hl, -hw, waistH * 0.90), P(hl, hw, waistH * 0.90), P(bonnet, hw, waistH), v.col);
       quad(P(cowl * 0.4, -hw * 0.86, roofH), P(bonnet, -hw * 0.92, waistH),
-           P(bonnet, hw * 0.92, waistH), P(cowl * 0.4, hw * 0.86, roofH), GLASSV);
+        P(bonnet, hw * 0.92, waistH), P(cowl * 0.4, hw * 0.86, roofH), GLASSV);
       // Contrasting white/cream roof
       quad(P(rearCowl, -hw * 0.84, roofH), P(cowl * 0.4, -hw * 0.84, roofH),
-           P(cowl * 0.4, hw * 0.84, roofH), P(rearCowl, hw * 0.84, roofH), WHITE);
+        P(cowl * 0.4, hw * 0.84, roofH), P(rearCowl, hw * 0.84, roofH), WHITE);
       quad(P(-hl * 0.92, -hw * 0.88, waistH), P(rearCowl, -hw * 0.84, roofH),
-           P(rearCowl, hw * 0.84, roofH), P(-hl * 0.92, hw * 0.88, waistH), GLASSV);
+        P(rearCowl, hw * 0.84, roofH), P(-hl * 0.92, hw * 0.88, waistH), GLASSV);
       quad(P(-hl, -hw, 0.22), P(-hl, hw, 0.22), P(-hl, hw, waistH), P(-hl, -hw, waistH), v.col);
     } else if (t.kind === "car") {
       // Aerodynamic passenger car: bonnet, raked windscreen, roof, rear windscreen & boot
@@ -1500,23 +2181,23 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         quad(P(-hl, o, 0.25), P(hl, o, 0.25), P(hl, o, waistH), P(-hl, o, waistH), v.col);
         // side glass
         quad(P(rearCowl, o * 0.94, waistH), P(cowl, o * 0.94, waistH),
-             P(cowl * 0.6, o * 0.84, roofH), P(rearCowl * 0.8, o * 0.84, roofH), GLASSV);
+          P(cowl * 0.6, o * 0.84, roofH), P(rearCowl * 0.8, o * 0.84, roofH), GLASSV);
         // wheels
         for (const wx of [-hl * 0.64, hl * 0.64])
           quad(P(wx - 0.34, o * 1.02, 0.05), P(wx + 0.34, o * 1.02, 0.05),
-               P(wx + 0.34, o * 1.02, 0.62), P(wx - 0.34, o * 1.02, 0.62), TYRE);
+            P(wx + 0.34, o * 1.02, 0.62), P(wx - 0.34, o * 1.02, 0.62), TYRE);
       }
       // bonnet / hood
       quad(P(bonnet, -hw, waistH), P(hl, -hw, waistH * 0.88), P(hl, hw, waistH * 0.88), P(bonnet, hw, waistH), v.col);
       // windscreen
       quad(P(rearCowl * 0.2, -hw * 0.88, roofH), P(bonnet, -hw * 0.94, waistH),
-           P(bonnet, hw * 0.94, waistH), P(rearCowl * 0.2, hw * 0.88, roofH), GLASSV);
+        P(bonnet, hw * 0.94, waistH), P(rearCowl * 0.2, hw * 0.88, roofH), GLASSV);
       // roof
       quad(P(rearCowl * 0.8, -hw * 0.85, roofH), P(rearCowl * 0.2, -hw * 0.85, roofH),
-           P(rearCowl * 0.2, hw * 0.85, roofH), P(rearCowl * 0.8, hw * 0.85, roofH), v.col);
+        P(rearCowl * 0.2, hw * 0.85, roofH), P(rearCowl * 0.8, hw * 0.85, roofH), v.col);
       // rear window
       quad(P(boot, -hw * 0.92, waistH), P(rearCowl * 0.8, -hw * 0.85, roofH),
-           P(rearCowl * 0.8, hw * 0.85, roofH), P(boot, hw * 0.92, waistH), GLASSV);
+        P(rearCowl * 0.8, hw * 0.85, roofH), P(boot, hw * 0.92, waistH), GLASSV);
       // boot lid
       quad(P(-hl, -hw, waistH * 0.92), P(boot, -hw, waistH), P(boot, hw, waistH), P(-hl, hw, waistH * 0.92), v.col);
       // front and rear bumpers
@@ -1532,25 +2213,27 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         quad(P(cabFrom, o, body), P(hl, o, body), P(hl, o, roof), P(cabFrom, o, roof), GLASSV);
         if (t.kind === "lorry") {
           quad(P(-hl, o, body), P(cabFrom, o, body),
-               P(cabFrom, o, roof - 0.15), P(-hl, o, roof - 0.15), [0.70,0.71,0.72]);
+            P(cabFrom, o, roof - 0.15), P(-hl, o, roof - 0.15), [0.70, 0.71, 0.72]);
         }
         for (const wx of [-hl * 0.66, hl * 0.66])
           quad(P(wx - 0.38, o * 1.02, 0.06), P(wx + 0.38, o * 1.02, 0.06),
-               P(wx + 0.38, o * 1.02, 0.72), P(wx - 0.38, o * 1.02, 0.72), TYRE);
+            P(wx + 0.38, o * 1.02, 0.72), P(wx - 0.38, o * 1.02, 0.72), TYRE);
       }
       quad(P(-hl, -hw, roof), P(hl, -hw, roof), P(hl, hw, roof), P(-hl, hw, roof),
-           t.kind === "lorry" ? [0.72,0.73,0.74] : v.col);
+        t.kind === "lorry" ? [0.72, 0.73, 0.74] : v.col);
       quad(P(hl, -hw, 0.28), P(hl, hw, 0.28), P(hl, hw, body), P(hl, -hw, body), v.col);
       quad(P(-hl, -hw, 0.28), P(-hl, hw, 0.28), P(-hl, hw, body), P(-hl, -hw, body), v.col);
     }
 
-    // lamps: white headlights forward, red taillights back
-    for (const lx of [-hw * 0.66, hw * 0.66]) {
-      quad(P(hl, lx - 0.16, 0.46), P(hl, lx + 0.16, 0.46),
-           P(hl, lx + 0.16, 0.68), P(hl, lx - 0.16, 0.68), HEAD);
-      quad(P(-hl, lx - 0.16, 0.48), P(-hl, lx + 0.16, 0.48),
-           P(-hl, lx + 0.16, 0.68), P(-hl, lx - 0.16, 0.68),
-           v.v < 1.0 ? [TAIL[0] * 1.7, TAIL[1], TAIL[2]] : TAIL);
+    // lamps: white headlights forward, red taillights back (bus renders its own recessed/vertical lamps)
+    if (t.kind !== "bus") {
+      for (const lx of [-hw * 0.66, hw * 0.66]) {
+        quad(P(hl, lx - 0.16, 0.46), P(hl, lx + 0.16, 0.46),
+          P(hl, lx + 0.16, 0.68), P(hl, lx - 0.16, 0.68), HEAD);
+        quad(P(-hl, lx - 0.16, 0.48), P(-hl, lx + 0.16, 0.48),
+          P(-hl, lx + 0.16, 0.68), P(-hl, lx - 0.16, 0.68),
+          v.v < 1.0 ? [TAIL[0] * 1.7, TAIL[1], TAIL[2]] : TAIL);
+      }
     }
   }
   return { verts: RT_BUF.v.subarray(0, RT_BUF.n), cols: RT_BUF.c.subarray(0, RT_BUF.n), count: RT_BUF.n / 3, inst };
@@ -1569,24 +2252,24 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
 export function danubeLane(trackPts, coverAt, demAt) {
   const raw = [];
   const step = 400;
-  const m0 = trackPts[0][3], m1 = trackPts[trackPts.length-1][3];
+  const m0 = trackPts[0][3], m1 = trackPts[trackPts.length - 1][3];
   const at = (m) => {
     const f = (m - m0) / 10;
     const i = Math.max(0, Math.min(trackPts.length - 2, Math.floor(f)));
-    const u = f - i, a = trackPts[i], b = trackPts[i+1];
-    return [a[0] + u*(b[0]-a[0]), a[1] + u*(b[1]-a[1])];
+    const u = f - i, a = trackPts[i], b = trackPts[i + 1];
+    return [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])];
   };
   for (let m = m0 + step; m < m1 - step; m += step) {
     const p = at(m), q = at(m + 20);
-    const dx = q[0]-p[0], dy = q[1]-p[1];
+    const dx = q[0] - p[0], dy = q[1] - p[1];
     const L = Math.hypot(dx, dy) || 1;
-    const nx = -dy/L, ny = dx/L;
+    const nx = -dy / L, ny = dx / L;
     let best = null;
     for (const sg of [-1, 1]) {
       // walk out until water starts, then until it ends
       let a = -1, b = -1;
       for (let d = 30; d < 2600; d += 15) {
-        const wet = coverAt(p[0] + nx*sg*d, p[1] + ny*sg*d) === 9;
+        const wet = coverAt(p[0] + nx * sg * d, p[1] + ny * sg * d) === 9;
         if (wet && a < 0) a = d;
         else if (!wet && a >= 0) { b = d; break; }
       }
@@ -1597,30 +2280,30 @@ export function danubeLane(trackPts, coverAt, demAt) {
       if (!best || span > best.span) best = { span, mid: (a + b) / 2, sg };
     }
     if (!best) continue;
-    raw.push([p[0] + nx*best.sg*best.mid, p[1] + ny*best.sg*best.mid, best.span]);
+    raw.push([p[0] + nx * best.sg * best.mid, p[1] + ny * best.sg * best.mid, best.span]);
   }
   if (raw.length < 4) return null;
   // smooth: the raster is 26 m per pixel and the midpoint jitters with it
   const pts = [];
   for (let i = 0; i < raw.length; i++) {
     let sx = 0, sy = 0, sw = 0, n = 0;
-    for (let k = Math.max(0, i-2); k <= Math.min(raw.length-1, i+2); k++) {
+    for (let k = Math.max(0, i - 2); k <= Math.min(raw.length - 1, i + 2); k++) {
       sx += raw[k][0]; sy += raw[k][1]; sw += raw[k][2]; n++;
     }
-    pts.push([sx/n, sy/n, sw/n]);
+    pts.push([sx / n, sy / n, sw / n]);
   }
   const cum = [0];
   for (let i = 1; i < pts.length; i++)
-    cum.push(cum[i-1] + Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]));
-  return { pts, cum, len: cum[cum.length-1] };
+    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return { pts, cum, len: cum[cum.length - 1] };
 }
 
 const VESSEL = [
   // a pushed convoy: the pusher is short and blunt, the barges are the length
   { kind: "convoy", len: 76, wid: 11.0, v: 4.2, w: 34 },
   { kind: "cruise", len: 110, wid: 11.4, v: 5.4, w: 22 },
-  { kind: "cargo",  len: 82, wid: 9.6,  v: 4.6, w: 26 },
-  { kind: "launch", len: 14, wid: 3.6,  v: 7.5, w: 18 },
+  { kind: "cargo", len: 82, wid: 9.6, v: 4.6, w: 26 },
+  { kind: "launch", len: 14, wid: 3.6, v: 7.5, w: 18 },
 ];
 
 export class RiverTraffic {
@@ -1653,13 +2336,13 @@ export class RiverTraffic {
       const d = Math.hypot(L.pts[i][0] - nearX, L.pts[i][1] - nearZ);
       if (d < bd) { bd = d; bi = i; }
     }
-    const a = L.pts[bi-1], b = L.pts[bi];
-    const dx = b[0]-a[0], dz = b[1]-a[1], n = Math.hypot(dx, dz) || 1;
+    const a = L.pts[bi - 1], b = L.pts[bi];
+    const dx = b[0] - a[0], dz = b[1] - a[1], n = Math.hypot(dx, dz) || 1;
     const w = b[2] * 0.46;
     // if the fairway does not reach here, there is nothing to cross
     if (!(w > 20)) return;
     this.ferries.push({
-      name, x: b[0], z: b[1], nx: -dz/n, nz: dx/n, halfW: Math.max(140, w),
+      name, x: b[0], z: b[1], nx: -dz / n, nz: dx / n, halfW: Math.max(140, w),
       u: Math.random() * 2 - 1, dir: Math.random() < 0.5 ? 1 : -1,
       wait: Math.random() * 60, v: 0,
     });
@@ -1690,20 +2373,22 @@ export class RiverTraffic {
     const L = this.lane;
     let i = 1;
     while (i < L.cum.length - 1 && L.cum[i] < sh.s) i++;
-    const s0 = L.cum[i-1], s1 = L.cum[i];
+    const s0 = L.cum[i - 1], s1 = L.cum[i];
     const u = s1 > s0 ? (sh.s - s0) / (s1 - s0) : 0;
-    const a = L.pts[i-1], b = L.pts[i];
-    const x = a[0] + (b[0]-a[0])*u, z = a[1] + (b[1]-a[1])*u;
-    const dx = b[0]-a[0], dz = b[1]-a[1];
+    const a = L.pts[i - 1], b = L.pts[i];
+    const x = a[0] + (b[0] - a[0]) * u, z = a[1] + (b[1] - a[1]) * u;
+    const dx = b[0] - a[0], dz = b[1] - a[1];
     const n = Math.hypot(dx, dz) || 1;
     // keep to the right of the fairway, as river rules require
-    const off = (a[2] + (b[2]-a[2])*u) * 0.16 * sh.dir;
-    return { x: x - dz/n * off, z: z + dx/n * off, fx: dx/n * sh.dir, fz: dz/n * sh.dir };
+    const off = (a[2] + (b[2] - a[2]) * u) * 0.16 * sh.dir;
+    return { x: x - dz / n * off, z: z + dx / n * off, fx: dx / n * sh.dir, fz: dz / n * sh.dir };
   }
 }
 
+const RIVER_BUF = { V: new FBuf(1 << 14), C: new FBuf(1 << 14) };
+
 export function buildRiverTraffic(rt, camX, camZ, waterY, night) {
-  const V = new FBuf(), C = new FBuf();
+  const V = RIVER_BUF.V.reset(), C = RIVER_BUF.C.reset();
   if (!rt || !rt.lane) return { verts: new Float32Array(0), cols: new Float32Array(0), count: 0 };
   const push = (p, col) => { V.push(p[0], p[1], -p[2]); C.push(col[0], col[1], col[2]); };
   const quad = (a, b, c, d, col) => {
@@ -1721,19 +2406,19 @@ export function buildRiverTraffic(rt, camX, camZ, waterY, night) {
     const t = sh.type, hl = t.len * 0.5, hw = t.wid * 0.5;
     const fx = q.fx, fz = q.fz, rx = -fz, rz = fx;
     const P = (along, across, up) => [
-      q.x + fx*along + rx*across, waterY + up, q.z + fz*along + rz*across];
+      q.x + fx * along + rx * across, waterY + up, q.z + fz * along + rz * across];
     // hull: a shallow box with a raked bow, sitting low in the water
     const draft = -0.7, free = t.kind === "launch" ? 0.9 : 1.9;
     const bow = hl - t.len * 0.10;
     for (const sgn of [-1, 1]) {
-      quad(P(-hl, sgn*hw, draft), P(bow, sgn*hw, draft),
-           P(bow, sgn*hw, free), P(-hl, sgn*hw, free), t.kind === "cruise" ? WHITE : HULL);
-      quad(P(bow, sgn*hw, draft), P(hl, sgn*hw*0.25, draft),
-           P(hl, sgn*hw*0.25, free), P(bow, sgn*hw, free), t.kind === "cruise" ? WHITE : HULL);
+      quad(P(-hl, sgn * hw, draft), P(bow, sgn * hw, draft),
+        P(bow, sgn * hw, free), P(-hl, sgn * hw, free), t.kind === "cruise" ? WHITE : HULL);
+      quad(P(bow, sgn * hw, draft), P(hl, sgn * hw * 0.25, draft),
+        P(hl, sgn * hw * 0.25, free), P(bow, sgn * hw, free), t.kind === "cruise" ? WHITE : HULL);
     }
     quad(P(-hl, -hw, draft), P(bow, -hw, draft), P(bow, hw, draft), P(-hl, hw, draft), HULL);
     quad(P(-hl, -hw, free), P(bow, -hw, free), P(bow, hw, free), P(-hl, hw, free), DECK);
-    quad(P(bow, -hw, free), P(hl, -hw*0.25, free), P(hl, hw*0.25, free), P(bow, hw, free), DECK);
+    quad(P(bow, -hw, free), P(hl, -hw * 0.25, free), P(hl, hw * 0.25, free), P(bow, hw, free), DECK);
     quad(P(-hl, -hw, draft), P(-hl, hw, draft), P(-hl, hw, free), P(-hl, -hw, free), HULL);
 
     if (t.kind === "cruise") {
@@ -1741,67 +2426,67 @@ export function buildRiverTraffic(rt, camX, camZ, waterY, night) {
       for (let d = 0; d < 3; d++) {
         const y0 = free + d * 2.5, y1 = y0 + 2.5;
         for (const sgn of [-1, 1]) {
-          quad(P(-hl*0.94, sgn*hw*0.96, y0), P(hl*0.86, sgn*hw*0.96, y0),
-               P(hl*0.86, sgn*hw*0.96, y0 + 0.7), P(-hl*0.94, sgn*hw*0.96, y0 + 0.7), WHITE);
-          quad(P(-hl*0.94, sgn*hw*0.96, y0 + 0.7), P(hl*0.86, sgn*hw*0.96, y0 + 0.7),
-               P(hl*0.86, sgn*hw*0.96, y0 + 1.9), P(-hl*0.94, sgn*hw*0.96, y0 + 1.9), WIN);
-          quad(P(-hl*0.94, sgn*hw*0.96, y0 + 1.9), P(hl*0.86, sgn*hw*0.96, y0 + 1.9),
-               P(hl*0.86, sgn*hw*0.96, y1), P(-hl*0.94, sgn*hw*0.96, y1), WHITE);
+          quad(P(-hl * 0.94, sgn * hw * 0.96, y0), P(hl * 0.86, sgn * hw * 0.96, y0),
+            P(hl * 0.86, sgn * hw * 0.96, y0 + 0.7), P(-hl * 0.94, sgn * hw * 0.96, y0 + 0.7), WHITE);
+          quad(P(-hl * 0.94, sgn * hw * 0.96, y0 + 0.7), P(hl * 0.86, sgn * hw * 0.96, y0 + 0.7),
+            P(hl * 0.86, sgn * hw * 0.96, y0 + 1.9), P(-hl * 0.94, sgn * hw * 0.96, y0 + 1.9), WIN);
+          quad(P(-hl * 0.94, sgn * hw * 0.96, y0 + 1.9), P(hl * 0.86, sgn * hw * 0.96, y0 + 1.9),
+            P(hl * 0.86, sgn * hw * 0.96, y1), P(-hl * 0.94, sgn * hw * 0.96, y1), WHITE);
         }
-        for (const ee of [-hl*0.94, hl*0.86])
-          quad(P(ee, -hw*0.96, y0), P(ee, hw*0.96, y0),
-               P(ee, hw*0.96, y1), P(ee, -hw*0.96, y1), WHITE);
-        quad(P(-hl*0.94, -hw*0.96, y1), P(hl*0.86, -hw*0.96, y1),
-             P(hl*0.86, hw*0.96, y1), P(-hl*0.94, hw*0.96, y1), WHITE);
+        for (const ee of [-hl * 0.94, hl * 0.86])
+          quad(P(ee, -hw * 0.96, y0), P(ee, hw * 0.96, y0),
+            P(ee, hw * 0.96, y1), P(ee, -hw * 0.96, y1), WHITE);
+        quad(P(-hl * 0.94, -hw * 0.96, y1), P(hl * 0.86, -hw * 0.96, y1),
+          P(hl * 0.86, hw * 0.96, y1), P(-hl * 0.94, hw * 0.96, y1), WHITE);
       }
     } else if (t.kind === "convoy" || t.kind === "cargo") {
       // open holds with coamings, and the wheelhouse right aft
       const hold = free + 1.5;
       for (const sgn of [-1, 1])
-        quad(P(-hl*0.72, sgn*hw*0.92, free), P(hl*0.80, sgn*hw*0.92, free),
-             P(hl*0.80, sgn*hw*0.92, hold), P(-hl*0.72, sgn*hw*0.92, hold), RUST);
-      for (const ee of [-hl*0.72, hl*0.80])
-        quad(P(ee, -hw*0.92, free), P(ee, hw*0.92, free),
-             P(ee, hw*0.92, hold), P(ee, -hw*0.92, hold), RUST);
+        quad(P(-hl * 0.72, sgn * hw * 0.92, free), P(hl * 0.80, sgn * hw * 0.92, free),
+          P(hl * 0.80, sgn * hw * 0.92, hold), P(-hl * 0.72, sgn * hw * 0.92, hold), RUST);
+      for (const ee of [-hl * 0.72, hl * 0.80])
+        quad(P(ee, -hw * 0.92, free), P(ee, hw * 0.92, free),
+          P(ee, hw * 0.92, hold), P(ee, -hw * 0.92, hold), RUST);
       const laden = (sh.seed % 3) !== 0;
-      quad(P(-hl*0.70, -hw*0.88, laden ? hold - 0.25 : free + 0.2),
-           P(hl*0.78, -hw*0.88, laden ? hold - 0.25 : free + 0.2),
-           P(hl*0.78, hw*0.88, laden ? hold - 0.25 : free + 0.2),
-           P(-hl*0.70, hw*0.88, laden ? hold - 0.25 : free + 0.2),
-           laden ? [0.28,0.24,0.18] : [0.14,0.13,0.12]);
+      quad(P(-hl * 0.70, -hw * 0.88, laden ? hold - 0.25 : free + 0.2),
+        P(hl * 0.78, -hw * 0.88, laden ? hold - 0.25 : free + 0.2),
+        P(hl * 0.78, hw * 0.88, laden ? hold - 0.25 : free + 0.2),
+        P(-hl * 0.70, hw * 0.88, laden ? hold - 0.25 : free + 0.2),
+        laden ? [0.28, 0.24, 0.18] : [0.14, 0.13, 0.12]);
       // wheelhouse
-      const wx0 = -hl*0.96, wx1 = -hl*0.76;
+      const wx0 = -hl * 0.96, wx1 = -hl * 0.76;
       for (const sgn of [-1, 1]) {
-        quad(P(wx0, sgn*2.4, free), P(wx1, sgn*2.4, free),
-             P(wx1, sgn*2.4, free + 1.2), P(wx0, sgn*2.4, free + 1.2), WHITE);
-        quad(P(wx0, sgn*2.4, free + 1.2), P(wx1, sgn*2.4, free + 1.2),
-             P(wx1, sgn*2.4, free + 3.0), P(wx0, sgn*2.4, free + 3.0), WIN);
+        quad(P(wx0, sgn * 2.4, free), P(wx1, sgn * 2.4, free),
+          P(wx1, sgn * 2.4, free + 1.2), P(wx0, sgn * 2.4, free + 1.2), WHITE);
+        quad(P(wx0, sgn * 2.4, free + 1.2), P(wx1, sgn * 2.4, free + 1.2),
+          P(wx1, sgn * 2.4, free + 3.0), P(wx0, sgn * 2.4, free + 3.0), WIN);
       }
       for (const ee of [wx0, wx1])
         quad(P(ee, -2.4, free), P(ee, 2.4, free), P(ee, 2.4, free + 3.0), P(ee, -2.4, free + 3.0), WHITE);
       quad(P(wx0, -2.4, free + 3.0), P(wx1, -2.4, free + 3.0),
-           P(wx1, 2.4, free + 3.0), P(wx0, 2.4, free + 3.0), WHITE);
+        P(wx1, 2.4, free + 3.0), P(wx0, 2.4, free + 3.0), WHITE);
     } else {
       // a launch: a cabin and not much else
       for (const sgn of [-1, 1])
-        quad(P(-2.2, sgn*hw*0.8, free), P(2.2, sgn*hw*0.8, free),
-             P(2.2, sgn*hw*0.8, free + 1.5), P(-2.2, sgn*hw*0.8, free + 1.5), WIN);
-      quad(P(-2.2, -hw*0.8, free + 1.5), P(2.2, -hw*0.8, free + 1.5),
-           P(2.2, hw*0.8, free + 1.5), P(-2.2, hw*0.8, free + 1.5), WHITE);
+        quad(P(-2.2, sgn * hw * 0.8, free), P(2.2, sgn * hw * 0.8, free),
+          P(2.2, sgn * hw * 0.8, free + 1.5), P(-2.2, sgn * hw * 0.8, free + 1.5), WIN);
+      quad(P(-2.2, -hw * 0.8, free + 1.5), P(2.2, -hw * 0.8, free + 1.5),
+        P(2.2, hw * 0.8, free + 1.5), P(-2.2, hw * 0.8, free + 1.5), WHITE);
     }
     // navigation lights: green to starboard, red to port, as they must be
     const lz = free + (t.kind === "cruise" ? 7.6 : 3.2);
-    quad(P(bow*0.9, hw*0.9, lz), P(bow*0.9 + 0.5, hw*0.9, lz),
-         P(bow*0.9 + 0.5, hw*0.9, lz + 0.5), P(bow*0.9, hw*0.9, lz + 0.5),
-         [NAVG[0]*(0.3+night), NAVG[1]*(0.3+night), NAVG[2]*(0.3+night)]);
-    quad(P(bow*0.9, -hw*0.9, lz), P(bow*0.9 + 0.5, -hw*0.9, lz),
-         P(bow*0.9 + 0.5, -hw*0.9, lz + 0.5), P(bow*0.9, -hw*0.9, lz + 0.5),
-         [NAVR[0]*(0.3+night), NAVR[1]*(0.3+night), NAVR[2]*(0.3+night)]);
+    quad(P(bow * 0.9, hw * 0.9, lz), P(bow * 0.9 + 0.5, hw * 0.9, lz),
+      P(bow * 0.9 + 0.5, hw * 0.9, lz + 0.5), P(bow * 0.9, hw * 0.9, lz + 0.5),
+      [NAVG[0] * (0.3 + night), NAVG[1] * (0.3 + night), NAVG[2] * (0.3 + night)]);
+    quad(P(bow * 0.9, -hw * 0.9, lz), P(bow * 0.9 + 0.5, -hw * 0.9, lz),
+      P(bow * 0.9 + 0.5, -hw * 0.9, lz + 0.5), P(bow * 0.9, -hw * 0.9, lz + 0.5),
+      [NAVR[0] * (0.3 + night), NAVR[1] * (0.3 + night), NAVR[2] * (0.3 + night)]);
     // wake: a pale wedge trailing astern, on the water surface
     if (sh.v > 0.5) {
       const wake = [0.72, 0.78, 0.80];
-      quad(P(-hl, -hw*0.5, 0.06), P(-hl - t.len*0.9, -hw*2.4, 0.05),
-           P(-hl - t.len*0.9, hw*2.4, 0.05), P(-hl, hw*0.5, 0.06), wake);
+      quad(P(-hl, -hw * 0.5, 0.06), P(-hl - t.len * 0.9, -hw * 2.4, 0.05),
+        P(-hl - t.len * 0.9, hw * 2.4, 0.05), P(-hl, hw * 0.5, 0.06), wake);
     }
   }
 
@@ -1811,36 +2496,36 @@ export function buildRiverTraffic(rt, camX, camZ, waterY, night) {
     if (Math.hypot(f.x - camX, f.z - camZ) > 6000) continue;
     const cx = f.x + f.nx * f.halfW * f.u, cz = f.z + f.nz * f.halfW * f.u;
     const fx = f.nx * f.dir, fz = f.nz * f.dir, rx = -fz, rz = fx;
-    const P = (a2, b2, u2) => [cx + fx*a2 + rx*b2, waterY + u2, cz + fz*a2 + rz*b2];
+    const P = (a2, b2, u2) => [cx + fx * a2 + rx * b2, waterY + u2, cz + fz * a2 + rz * b2];
     const hl = 17, hw = 5.4, free = 1.3;
     for (const sgn of [-1, 1]) {
-      quad(P(-hl, sgn*hw, -0.5), P(hl, sgn*hw, -0.5),
-           P(hl, sgn*hw, free), P(-hl, sgn*hw, free), [0.22,0.26,0.30]);
+      quad(P(-hl, sgn * hw, -0.5), P(hl, sgn * hw, -0.5),
+        P(hl, sgn * hw, free), P(-hl, sgn * hw, free), [0.22, 0.26, 0.30]);
     }
     for (const ee of [-hl, hl])
       quad(P(ee, -hw, -0.5), P(ee, hw, -0.5), P(ee, hw, free), P(ee, -hw, free),
-           [0.20,0.23,0.27]);
+        [0.20, 0.23, 0.27]);
     quad(P(-hl, -hw, free), P(hl, -hw, free), P(hl, hw, free), P(-hl, hw, free),
-         [0.30,0.29,0.28]);
+      [0.30, 0.29, 0.28]);
     quad(P(-hl, -hw, -0.5), P(hl, -hw, -0.5), P(hl, hw, -0.5), P(-hl, hw, -0.5),
-         [0.16,0.16,0.18]);
+      [0.16, 0.16, 0.18]);
     // wheelhouse on the starboard side
     for (const sgn of [-1, 1])
-      quad(P(-2.0, hw*0.55 + sgn*0.9, free), P(2.0, hw*0.55 + sgn*0.9, free),
-           P(2.0, hw*0.55 + sgn*0.9, free + 2.4), P(-2.0, hw*0.55 + sgn*0.9, free + 2.4),
-           WIN);
-    quad(P(-2.0, hw*0.55 - 0.9, free + 2.4), P(2.0, hw*0.55 - 0.9, free + 2.4),
-         P(2.0, hw*0.55 + 0.9, free + 2.4), P(-2.0, hw*0.55 + 0.9, free + 2.4), WHITE);
+      quad(P(-2.0, hw * 0.55 + sgn * 0.9, free), P(2.0, hw * 0.55 + sgn * 0.9, free),
+        P(2.0, hw * 0.55 + sgn * 0.9, free + 2.4), P(-2.0, hw * 0.55 + sgn * 0.9, free + 2.4),
+        WIN);
+    quad(P(-2.0, hw * 0.55 - 0.9, free + 2.4), P(2.0, hw * 0.55 - 0.9, free + 2.4),
+      P(2.0, hw * 0.55 + 0.9, free + 2.4), P(-2.0, hw * 0.55 + 0.9, free + 2.4), WHITE);
     // a car or two on the deck
     for (let i = 0; i < 2; i++) {
       const cxo = -8 + i * 8;
-      const col = i ? [0.55,0.15,0.13] : [0.72,0.73,0.75];
+      const col = i ? [0.55, 0.15, 0.13] : [0.72, 0.73, 0.75];
       for (const sgn of [-1, 1])
-        quad(P(cxo - 2.1, sgn*0.9 - 1.6, free + 0.3), P(cxo + 2.1, sgn*0.9 - 1.6, free + 0.3),
-             P(cxo + 2.1, sgn*0.9 - 1.6, free + 1.6), P(cxo - 2.1, sgn*0.9 - 1.6, free + 1.6), col);
+        quad(P(cxo - 2.1, sgn * 0.9 - 1.6, free + 0.3), P(cxo + 2.1, sgn * 0.9 - 1.6, free + 0.3),
+          P(cxo + 2.1, sgn * 0.9 - 1.6, free + 1.6), P(cxo - 2.1, sgn * 0.9 - 1.6, free + 1.6), col);
       quad(P(cxo - 2.1, -0.7 - 1.6, free + 1.6), P(cxo + 2.1, -0.7 - 1.6, free + 1.6),
-           P(cxo + 2.1, 0.7 - 1.6, free + 1.6), P(cxo - 2.1, 0.7 - 1.6, free + 1.6), col);
+        P(cxo + 2.1, 0.7 - 1.6, free + 1.6), P(cxo - 2.1, 0.7 - 1.6, free + 1.6), col);
     }
   }
-  return { verts: V.arr(), cols: C.arr(), count: V.length / 3 };
+  return { verts: V.view(), cols: C.view(), count: V.length / 3 };
 }

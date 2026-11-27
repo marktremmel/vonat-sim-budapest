@@ -154,11 +154,11 @@ void main(){ fc = vec4(0.0); }`;
 
 // Each species' crown: where it starts up the tree (cf), its radius as a
 // share of the crown width the placement gives (rw), its form (0 dome, 1
-// cone, 2 flame or column, 3 weeping, 4 mound from the ground), how much
+// cone, 2 flame or column, 3 weeping, 4 mound/multi-stem shrub), how much
 // light a metre of it stops in full leaf (dens), the trunk's radius as a
 // share of the width, and the size of a leaf cluster. Crown starts and
 // widths follow VEG_FS's silhouettes, so near and far are the same tree.
-const FOL_SPECIES_GLSL = `
+export const FOL_SPECIES_GLSL = `
 void folSpecies(int sp, out float cf, out float rw, out int shape, out float dens,
                 out float trunk, out float card) {
   shape = 0; card = 0.42;
@@ -171,13 +171,39 @@ void folSpecies(int sp, out float cf, out float rw, out int shape, out float den
   else if (sp == 7)  { cf = 0.20; rw = 0.50; shape = 3; dens = 0.25; trunk = 0.042; }       // willow
   else if (sp == 8)  { cf = 0.20; rw = 0.30; shape = 2; dens = 0.36; trunk = 0.022; }       // alder
   else if (sp == 9)  { cf = 0.30; rw = 0.50; dens = 0.38; trunk = 0.045; }                  // chestnut
-  else if (sp == 10) { cf = 0.02; rw = 0.48; shape = 4; dens = 0.40; trunk = 0.015; }       // hazel, blackthorn
-  else if (sp == 11) { cf = 0.30; rw = 0.48; shape = 4; dens = 0.35; trunk = 0.022; card = 0.45; } // vine
+  else if (sp == 10) { cf = 0.02; rw = 0.50; shape = 4; dens = 0.42; trunk = 0.012; card = 0.56; } // ornamental shrub / hazel
+  else if (sp == 11) { cf = 0.04; rw = 0.50; shape = 4; dens = 0.40; trunk = 0.014; card = 0.54; } // hedge / vine shrub
   else if (sp == 12) { cf = 0.34; rw = 0.50; dens = 0.30; trunk = 0.030; }                  // fruit tree
   else if (sp == 13) { cf = 0.26; rw = 0.50; dens = 0.30; trunk = 0.037; }                  // walnut
   else if (sp == 14) { cf = 0.04; rw = 0.42; shape = 1; dens = 0.50; trunk = 0.020; card = 0.40; } // spruce, thuja
   else if (sp == 15) { cf = 0.30; rw = 0.32; shape = 2; dens = 0.16; trunk = 0.017; card = 0.34; } // birch
   else               { cf = 0.30; rw = 0.44; dens = 0.30; trunk = 0.030; }
+}
+`;
+
+export const FOL_MAP_GLSL = `
+// crown space to metres above the foot, bent into the species' form
+vec3 folMap(vec3 q, float tall, float cf, float R, int shape, out float t) {
+  if (q.y < -1.0) {
+    t = 0.0;
+    if (shape == 4) {
+      float f = (q.y + 2.0);
+      return vec3(q.x * R * 0.22 * f, tall * 0.10 * f, q.z * R * 0.22 * f);
+    }
+    return vec3(0.0, tall * cf * (q.y + 2.0), 0.0);
+  }
+  t = (q.y + 1.0) * 0.5;
+  float lxz = length(q.xz);
+  float rho = min(lxz / sqrt(max(1.0 - q.y * q.y, 0.02)), 1.0);
+  vec2 dir = lxz > 1e-4 ? q.xz / lxz : vec2(0.0);
+  float W;
+  if (shape == 1) { t = pow(t, 1.4); W = clamp((1.0 - t) * 1.05, 0.0, 1.0) * smoothstep(0.0, 0.08, t); }
+  else if (shape == 2) W = pow(sin(3.14159 * pow(t, 0.75)), 0.7);
+  else if (shape == 4) W = 0.28 + 0.76 * sqrt(max(0.0, 1.0 - pow(t, 1.85)));
+  else W = sqrt(max(0.0, 1.0 - (2.0 * t - 1.0) * (2.0 * t - 1.0)));
+  float y = tall * (cf + t * (1.0 - cf));
+  if (shape == 3) y -= tall * (1.0 - cf) * 0.5 * rho * rho * (0.3 + 0.7 * t);   // the willow hangs
+  return vec3(dir.x * rho * W * R, y, dir.y * rho * W * R);
 }
 `;
 
@@ -188,7 +214,7 @@ layout(location = 2) in vec4 aFoot;   // the tree: foot (world), species
 layout(location = 3) in vec4 aDim;    // tall, crown width, seed, second seed
 layout(location = 4) in vec4 aExt;    // cloud over it, -, card budget, near radius
 uniform mat4 uVP; uniform vec3 uEye, uSunDir;
-uniform vec4 uSeason;
+uniform vec4 uSeason, uWind;
 uniform float uTime, uPxPerM;
 out vec3 vWorld, vN, vLamp, vEll;
 out vec2 vUv;
@@ -196,22 +222,7 @@ out float vKind, vSp, vSeed, vCard, vLod, vSh, vAO, vCloud, vFade, vDist, vExpo;
 ${STREETLIGHT_GLSL}
 ${VEG_BAND_GLSL}
 ${FOL_SPECIES_GLSL}
-// crown space to metres above the foot, bent into the species' form
-vec3 folMap(vec3 q, float tall, float cf, float R, int shape, out float t) {
-  if (q.y < -1.0) { t = 0.0; return vec3(0.0, tall * cf * (q.y + 2.0), 0.0); }
-  t = (q.y + 1.0) * 0.5;
-  float lxz = length(q.xz);
-  float rho = min(lxz / sqrt(max(1.0 - q.y * q.y, 0.02)), 1.0);
-  vec2 dir = lxz > 1e-4 ? q.xz / lxz : vec2(0.0);
-  float W;
-  if (shape == 1) { t = pow(t, 1.4); W = clamp((1.0 - t) * 1.05, 0.0, 1.0) * smoothstep(0.0, 0.08, t); }
-  else if (shape == 2) W = pow(sin(3.14159 * pow(t, 0.75)), 0.7);
-  else if (shape == 4) W = sqrt(max(0.0, 1.0 - t * t));
-  else W = sqrt(max(0.0, 1.0 - (2.0 * t - 1.0) * (2.0 * t - 1.0)));
-  float y = tall * (cf + t * (1.0 - cf));
-  if (shape == 3) y -= tall * (1.0 - cf) * 0.5 * rho * rho * (0.3 + 0.7 * t);   // the willow hangs
-  return vec3(dir.x * rho * W * R, y, dir.y * rho * W * R);
-}
+${FOL_MAP_GLSL}
 // metres of crown between P and the sun, the crown an ellipsoid
 float folPath(vec3 P, vec3 C, vec3 Rad, vec3 L) {
   vec3 p = (P - C) / Rad, dl = L / Rad;
@@ -250,6 +261,10 @@ void main(){
   vec3 q = aQ.xyz; q.x *= mir;
   q.xz = vec2(ca * q.x - sa * q.z, sa * q.x + ca * q.z);
   float t; vec3 off = folMap(q, tall, cf, R, shape, t);
+  vec2 wDir = length(uWind.xy) > 0.01 ? normalize(uWind.xy) : vec2(1.0, 0.0);
+  float wSpd = max(uWind.z, 1.5);
+  float gustWave = sin(uTime * (1.2 + wSpd * 0.16) + dot(foot.xz, wDir) * 0.065 + seed * 12.0);
+  off.xz += wDir * (0.014 * wSpd * t * t * tall * (0.65 + 0.45 * gustWave));
   vec3 P;
   if (aQ.w > 0.5) {
     vec3 dv = aC.xyz; dv.x *= mir;
@@ -264,8 +279,8 @@ void main(){
     // or from above it was a round blob)
     float hs = cardF * min(0.65 * R + 0.35 * Hc, 1.1 * R) * (0.75 + 0.5 * aC.z) * inversesqrt(max(budget, 0.2));
     vec3 A = foot + off;
-    float sway = sin(uTime * 1.7 + aC.z * 40.0 + foot.x * 0.07) * 0.05 * hs * t;
-    A.xz += vec2(sway, sway * 0.6);
+    float flutter = sin(uTime * (1.8 + wSpd * 0.35) + aC.z * 40.0 + dot(foot.xz, wDir) * 0.09) * (0.04 + 0.012 * wSpd) * hs * (0.3 + 0.7 * t);
+    A.xz += wDir * flutter + vec2(-wDir.y, wDir.x) * (flutter * 0.45 * sin(aC.z * 17.0 + uTime));
     vec3 vd = normalize(A - uEye);
     vec3 rgt = cross(vd, vec3(0.0, 1.0, 0.0));
     rgt = dot(rgt, rgt) > 1e-4 ? normalize(rgt) : vec3(1.0, 0.0, 0.0);
@@ -289,7 +304,12 @@ void main(){
   vSh = exp(-folPath(P, C, vec3(R, Hc, R), uSunDir) * dens * mix(0.12, 1.0, leafAmt));
   float le = length(e);
   vAO = mix(0.45, 1.0, smoothstep(0.15, 1.0, le)) * (0.78 + 0.22 * clamp(e.y * 0.5 + 0.5, 0.0, 1.0));
-  if (aQ.w > 0.5 && q.y < -1.0) vAO = mix(0.80, 1.0, smoothstep(-1.4, -2.0, q.y)) * mix(1.0, 0.85, leafAmt);
+  if (aQ.w > 0.5 && q.y < -1.0) {
+    // root-collar ground contact AO at the base of the trunk (q.y = -2.0)
+    // and canopy-base shadow under the crown (q.y = -1.0)
+    float rootAO = mix(0.48, 1.0, smoothstep(-2.0, -1.55, q.y));
+    vAO = mix(0.80, 1.0, smoothstep(-1.4, -2.0, q.y)) * mix(1.0, 0.85, leafAmt) * rootAO;
+  }
   // the sunny outside of the crown turns first
   vExpo = clamp(le, 0.0, 1.0) * 0.5 + clamp(e.y * 0.5 + 0.5, 0.0, 1.0) * 0.5;
   vLamp = streetLight(P, vec3(1.0), vN);
@@ -357,6 +377,9 @@ void main(){
     }
     if (leaf) {
       vec3 green = vegGreen(sp) * (0.84 + fract(vSeed * 13.7) * 0.32) * (0.86 + id3 * 0.28);
+      if (sp == 10 || sp == 11) {
+        green = mix(green * vec3(0.95, 1.18, 0.90), vec3(0.18, 0.34, 0.14), fract(vSeed * 7.7));
+      }
       green = mix(green, green * vec3(1.18, 1.06, 0.70), id2 * 0.35);
       green = mix(green, vec3(0.44, 0.60, 0.24), uSeason.z * (ever ? 0.08 : 0.55));
       vec3 lc = green;
@@ -365,16 +388,20 @@ void main(){
         // some browner, the exposed ones first
         float turnLevel = clamp(uSeason.y * (0.55 + fract(vSeed * 5.9) * 0.9), 0.0, 1.0);
         float turned = smoothstep(age - 0.12, age + 0.12, turnLevel * 1.15);
-        float redF = sp == 12 ? 0.70 : (sp == 1 || sp == 3) ? 0.25 : sp == 0 ? 0.30 : sp == 9 ? 0.20 : 0.08;
+        float redF = (sp == 12 || sp == 10 || sp == 11) ? 0.62 : (sp == 1 || sp == 3) ? 0.25 : sp == 0 ? 0.30 : sp == 9 ? 0.20 : 0.08;
         vec3 gold = vegGold(sp);
         gold = mix(gold, vec3(0.62, 0.16, 0.08), step(1.0 - redF, id3) * 0.8);
         gold = mix(gold, vec3(0.40, 0.24, 0.12), id2 * 0.35) * (0.85 + 0.30 * id);
         lc = mix(green, gold, turned);
         vec3 dead = vec3(0.36, 0.25, 0.15) * (0.85 + 0.30 * id);
         lc = held ? dead : mix(dead, lc, smoothstep(0.0, 0.45, leafAmt));
-        // April: the fruit trees flower, white and pale pink, before the leaves
+        // April: fruit trees & ornamental park shrubs flower in spring
         if (sp == 12 && id < uSeason.z * 0.9)
           lc = fract(vSeed * 3.3) < 0.5 ? vec3(0.96, 0.93, 0.92) : vec3(0.95, 0.78, 0.84);
+        if (sp == 10 && id < uSeason.z * 0.55) {
+          float sb = fract(vSeed * 11.3);
+          lc = sb < 0.38 ? vec3(0.95, 0.82, 0.22) : sb < 0.72 ? vec3(0.94, 0.92, 0.88) : vec3(0.84, 0.66, 0.86);
+        }
       }
       base = lc;
     } else {
@@ -411,8 +438,8 @@ void main(){
   vec3 L = uSunDir, v = normalize(vWorld - uEye);
   float sunVis = vSh * vCloud;
   float wrap = clamp((dot(n, L) + 0.45) / 1.45, 0.0, 1.0);
-  vec3 amb = uSkyCol * (0.42 + uLift * 0.36) * vAO + uLift * 0.06;
-  vec3 col = base * (uSunCol * wrap * sunVis * 0.95 + amb);
+  vec3 amb = uSkyCol * (0.55 + uLift * 0.38) * vAO + (0.065 + uLift * 0.085) * vAO;
+  vec3 col = base * (uSunCol * wrap * sunVis * 0.88 + amb);
   // light off the sunlit ground under the tree, onto the bole and undersides
   col += base * uSunCol * max(uSunDir.y, 0.0) * 0.12 * clamp(0.5 - 0.5 * n.y, 0.0, 1.0);
   if (leaf) {
@@ -426,6 +453,72 @@ void main(){
   float fog = 1.0 - exp(-vDist * uFogDensity);
   col = mix(col, uFogCol, clamp(fog, 0.0, 1.0));
   fc = vec4(col, 1.0);
+}`;
+
+// Terrain-conforming dappled ground contact shadow + root collar shadow under near trees
+const FOL_SHD_VS = `#version 300 es
+layout(location = 0) in vec2 aCorner;
+layout(location = 2) in vec4 aFoot;
+layout(location = 3) in vec4 aDim;
+layout(location = 4) in vec4 aExt;
+uniform mat4 uVP; uniform vec3 uEye, uSunDir;
+uniform vec4 uSeason;
+uniform float uRealShadow;
+uniform sampler2D uHeightNear;
+uniform vec2 uNearSize, uNearStep;
+out vec2 vUv; out vec2 vRootUv; out float vAlpha; out float vSeed; out float vRealShadow;
+${VEG_BAND_GLSL}
+${FOL_SPECIES_GLSL}
+${CRATER_GLSL}
+float decodeH(vec3 c){ return (c.r * 255.0 * 256.0 + c.g * 255.0) * 0.1; }
+void main(){
+  float tall = aDim.x;
+  if (tall <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  int sp = int(aFoot.w + 0.5);
+  float wide = aDim.y, seed = aDim.z, d = length(aFoot.xyz - uEye);
+  vec2 nf = vegBand(aExt.w, seed);
+  if (d > nf.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float cf, rw, dens, trunkF, cardF; int shape;
+  folSpecies(sp, cf, rw, shape, dens, trunkF, cardF);
+  bool ever = sp == 5 || sp == 14;
+  float leafAmt = ever ? 1.0 : uSeason.x;
+  float R = max(rw * wide * 1.05, 1.2);
+  // Shift canopy shadow slightly opposite the sun horizontal direction
+  vec2 sunOff = -uSunDir.xz * clamp(tall * 0.22 / max(uSunDir.y, 0.35), 0.0, R * 0.75);
+  vec2 w = aFoot.xz + sunOff * 0.5 + aCorner * (R + length(sunOff) * 0.5);
+  vec2 nuv = vec2(w.x, -w.y) / (uNearSize * uNearStep);
+  float gy = aFoot.y;
+  if (nuv.x > 0.002 && nuv.x < 0.998 && nuv.y > 0.002 && nuv.y < 0.998) {
+    gy = decodeH(texture(uHeightNear, vec2(nuv.x, 1.0 - nuv.y)).rgb) + craterDip(w);
+  }
+  vec3 P = vec3(w.x, max(gy, aFoot.y) + 0.18, w.y);
+  vUv = (w - (aFoot.xz + sunOff)) / R;
+  vRootUv = (w - aFoot.xz) / max(trunkF * wide * 3.2, 0.55);
+  float sunVis = clamp(uSunDir.y * 2.2, 0.18, 1.0) * mix(0.35, 1.0, aExt.x);
+  float fade = 1.0 - smoothstep(nf.x, nf.y, d);
+  float distFade = 1.0 - smoothstep(140.0, 240.0, d);
+  vAlpha = (0.24 + 0.38 * mix(0.35, 1.0, leafAmt) * sunVis) * fade * distFade;
+  vSeed = seed;
+  vRealShadow = uRealShadow;
+  gl_Position = uVP * vec4(P, 1.0);
+}`;
+
+const FOL_SHD_FS = `#version 300 es
+precision mediump float;
+in vec2 vUv; in vec2 vRootUv; in float vAlpha; in float vSeed; in float vRealShadow;
+out vec4 fc;
+float shdHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main(){
+  float r2 = dot(vUv, vUv);
+  float root2 = dot(vRootUv, vRootUv);
+  if (r2 > 1.0 && root2 > 1.0) discard;
+  float dapple = 0.78 + 0.22 * sin(vUv.x * 9.0 + vSeed * 19.0) * cos(vUv.y * 9.0 - vSeed * 13.0);
+  float canopyA = (1.0 - smoothstep(0.18, 1.0, r2)) * dapple * (1.0 - 0.85 * vRealShadow);
+  // Dense dark root-collar contact AO blob directly under the trunk
+  float rootA = (1.0 - smoothstep(0.04, 1.0, root2)) * 2.2;
+  float a = clamp(max(canopyA, rootA) * vAlpha, 0.0, 0.70);
+  if (a < 0.01) discard;
+  fc = vec4(0.02, 0.03, 0.02, a);
 }`;
 
 const FOL_REC = 12;           // floats a tree record
@@ -444,10 +537,24 @@ export class Foliage {
     this.pPlace = compile(gl, FOL_PLACE_VS, FOL_NULL_FS, tf);
     this.pCad = compile(gl, FOL_CAD_VS, FOL_NULL_FS, tf);
     this.pDraw = compile(gl, FOL_VS, FOL_FS);
+    this.pShd = compile(gl, FOL_SHD_VS, FOL_SHD_FS);
     this.cap = cap + FOL_CAD_MAX;
     this.inst = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.inst);
     gl.bufferData(gl.ARRAY_BUFFER, this.cap * FOL_REC * 4, gl.DYNAMIC_COPY);
+    this.shdVao = gl.createVertexArray();
+    gl.bindVertexArray(this.shdVao);
+    const sb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, sb);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.inst);
+    for (let k = 0; k < 3; k++) {
+      gl.enableVertexAttribArray(2 + k);
+      gl.vertexAttribPointer(2 + k, 4, gl.FLOAT, false, FOL_REC * 4, k * 16);
+      gl.vertexAttribDivisor(2 + k, 1);
+    }
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
     const vb = gl.createBuffer();
@@ -583,12 +690,37 @@ export class Foliage {
   draw(o) {
     const gl = this.gl, n = this.trees;
     if (!n || this.noDraw) return;   // (noDraw: from the console, to time the rest alone)
+    if (this.pShd && o.texNear) {
+      const ps = this.pShd, Us = ps.u;
+      gl.useProgram(ps.p);
+      gl.uniformMatrix4fv(Us.uVP, false, o.vp);
+      gl.uniform3fv(Us.uEye, o.eye);
+      gl.uniform3fv(Us.uSunDir, o.sunDir);
+      gl.uniform4fv(Us.uSeason, o.season);
+      if (Us.uRealShadow) gl.uniform1f(Us.uRealShadow, o.realShadows ? 1.0 : 0.0);
+      gl.uniform2f(Us.uNearSize, o.nearSize[0], o.nearSize[1]);
+      gl.uniform2f(Us.uNearStep, o.nearStep, o.nearStep);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, o.texNear);
+      gl.uniform1i(Us.uHeightNear, 0);
+      o.setCraters(ps);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-2.5, -4.5);
+      gl.bindVertexArray(this.shdVao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
     const p = this.pDraw, U = p.u;
     gl.useProgram(p.p);
     gl.uniformMatrix4fv(U.uVP, false, o.vp);
     gl.uniform3fv(U.uEye, o.eye);
     gl.uniform3fv(U.uSunDir, o.sunDir);
     gl.uniform4fv(U.uSeason, o.season);
+    if (U.uWind) gl.uniform4fv(U.uWind, o.wind || [1, 0, 2.5, 1.3]);
     gl.uniform1f(U.uTime, o.time);
     gl.uniform1f(U.uPxPerM, o.pxPerM);
     gl.uniform3fv(U.uSunCol, o.pal.sun);

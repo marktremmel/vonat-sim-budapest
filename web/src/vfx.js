@@ -10,7 +10,7 @@
 // Used for: heavy weather too (Settings): spray behind wheels, splashes.
 //
 // Types: 0 smoke, 1 fire, 2 spark, 3 fireball, 4 vapour, 5 starling (packed
-// separately), 6 spray, 7 splash.
+// separately), 6 spray, 7 splash, 8 leaf/petal.
 export const VFX_MAX = 3072;
 const VFX_STRIDE = 12;     // pos xyz, size, vel xyz, life 0..1, type, rot, seed, temp
 
@@ -77,11 +77,16 @@ export class Particles {
       }
       const t = P[o + 10];
       // smoke keeps climbing on its buoyancy (drag 0.985 held it to 0.4 m/s:
-      // a blob, not a column); sparks fly; fire and vapour slow quickly
-      const drag = t === 2 ? 0.995 : t === 0 ? 0.993 : 0.96;
+      // a blob, not a column); sparks fly; leaves flutter; fire and vapour slow quickly
+      const drag = t === 2 ? 0.995 : t === 0 ? 0.993 : t === 8 ? 0.988 : 0.96;
       const d = Math.pow(drag, dt * 60);
       P[o + 3] *= d; P[o + 5] *= d; P[o + 4] = P[o + 4] * d + P[o + 15] * dt;
       if (t === 0 || t === 4 || t === 6) { P[o + 3] += (wind[0] - P[o + 3]) * dt * 0.3; P[o + 5] += (wind[2] - P[o + 5]) * dt * 0.3; }
+      if (t === 8) {
+        P[o + 3] += (wind[0] - P[o + 3]) * dt * 0.75;
+        P[o + 5] += (wind[2] - P[o + 5]) * dt * 0.75;
+        P[o + 4] += Math.sin(P[o + 6] * 4.8 + P[o + 13] * 12.5) * 1.35 * dt;
+      }
       P[o] += P[o + 3] * dt; P[o + 1] += P[o + 4] * dt; P[o + 2] += P[o + 5] * dt;
       P[o + 11] += P[o + 12] * dt;
     }

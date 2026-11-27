@@ -20,7 +20,9 @@ from PIL import Image
 SRC = os.path.expanduser("~/Downloads/Textures and PSX models/PSX_Style_Cars_by_GGBot_(August2023)")
 # (name, folder_path, obj, kinds it may stand for, skins in the order they are packed)
 CARS = [
-    ("Car 01", os.path.join(SRC, "Car 01"), "Car.obj", ["car"], ["car", "car_blue", "car_gray", "car_red"]),
+    # Car 01 is a 1920s/1930s pre-war vintage roadster; keep in atlas as "vintage"
+    # so it does not spawn as everyday modern Budapest traffic.
+    ("Car 01", os.path.join(SRC, "Car 01"), "Car.obj", ["vintage"], ["car", "car_blue", "car_gray", "car_red"]),
     ("Car 02", os.path.join(SRC, "Car 02"), "Car2.obj", ["car", "suv"], ["car2", "car2_black", "car2_red"]),
     ("Car 03", os.path.join(SRC, "Car 03"), "Car3.obj", ["hatchback", "small"], ["car3", "car3_red", "car3_yellow"]),
     ("Car 04", os.path.join(SRC, "Car 04"), "Car4.obj", ["suv"], ["car4", "car4_grey", "car4_lightgrey", "car4_lightorange"]),
@@ -56,7 +58,11 @@ for name, folder, obj, kinds, skins in CARS:
     L = max(zs) - min(zs)
     pos, uv, nrm = [], [], []
     for a, b, c in F:
-        P = [((V[i][0] - cx) / L, (V[i][1] - y0) / L, (V[i][2] - cz) / L) for i, _ in (a, b, c)]
+        if name == "Bus 01":
+            # Rotate 180 deg around Y so the bus faces forward (+Z) like all cars
+            P = [((-V[i][0] + cx) / L, (V[i][1] - y0) / L, (-V[i][2] + cz) / L) for i, _ in (a, b, c)]
+        else:
+            P = [((V[i][0] - cx) / L, (V[i][1] - y0) / L, (V[i][2] - cz) / L) for i, _ in (a, b, c)]
         ux, uy, uz = (P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2])
         vx, vy, vz = (P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2])
         n = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)

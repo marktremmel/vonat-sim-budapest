@@ -93,17 +93,31 @@ export function buildParts(parts, demAt) {
     // a part standing on the ground reaches down to the lowest ground round
     // the building, so the downhill side does not float
     const base = p.mh > 0.5 ? g0 + p.mh : Math.max(gLow, g0 - 12), eave = g0 + p.h - rh, top = g0 + p.h;
+    const gDatum = p.mh > 0.5 ? base : g0;
+    const hDatum = Math.max(0.25, eave - gDatum);
     const seed = ((i * 2654435761) >>> 0) % 997 / 997;
     const wc = p.wc || WALL_DEF;
     const rc = p.rc || (domed ? DOME_DEF : ROOF_DEF);
     // the façade shader's windows: storeys from the part's own base
-    info = [base, eave - base, 1, seed];         // tall stone-framed windows, own colour
     if (eave - base > 0.25)
       for (let k = 0; k < n; k++) {
         const a = pts[k], b = pts[(k + 1) % n];
-        quad([a[0], base, a[1]], [b[0], base, b[1]], [b[0], eave, b[1]], [a[0], eave, a[1]], wc);
+        const dx = b[0] - a[0], dz = b[1] - a[1];
+        const wallLen = Math.hypot(dx, dz) || 1;
+        const nx = dz / wallLen, nz = dx / wallLen;
+        const ga = p.mh > 0.5 ? gDatum - 2.0 : (isFinite(demAt(a[0], a[1])) ? demAt(a[0], a[1]) : g0);
+        const gb = p.mh > 0.5 ? gDatum - 2.0 : (isFinite(demAt(b[0], b[1])) ? demAt(b[0], b[1]) : g0);
+        const sa = 1.0 + Math.max(0.0, Math.min(40.0, ga - gDatum + 2.0));
+        const sb = 1.0 + Math.max(0.0, Math.min(40.0, gb - gDatum + 2.0));
+        info = [gDatum, hDatum, 1 + Math.min(0.999, wallLen / 1024.0), -(seed + 0.001)];
+        push([a[0], base, a[1]], wc); N.push(nx * sa, 0.0, nz * sa);
+        push([b[0], base, b[1]], wc); N.push(nx * sb, wallLen, nz * sb);
+        push([b[0], eave, b[1]], wc); N.push(nx * sb, wallLen, nz * sb);
+        push([a[0], base, a[1]], wc); N.push(nx * sa, 0.0, nz * sa);
+        push([b[0], eave, b[1]], wc); N.push(nx * sb, wallLen, nz * sb);
+        push([a[0], eave, a[1]], wc); N.push(nx * sa, 0.0, nz * sa);
       }
-    info = [0, 0, 0, 0];
+    info = [gDatum, -1.0, 0, 0];
     if (rh < 0.2) {
       for (let k = 0; k + 2 < p.t.length; k += 3) {
         const a = pts[p.t[k]], b = pts[p.t[k + 1]], c = pts[p.t[k + 2]];

@@ -210,5 +210,7 @@ export class FBuf {
     this.length = n;
     return n;
   }
+  reset() { this.length = 0; return this; }
+  view() { return this.a.subarray(0, this.length); }
   arr() { const out = this.a.slice(0, this.length); this.a = null; return out; }
 }

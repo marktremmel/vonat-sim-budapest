@@ -23,10 +23,13 @@ height taken as the height less the default roof:
   tenement    class 9, or class 0 at 8 m and over
   flats       class 4 at 8 m and over (the shader's "modern flats")
   public      class 8 (schools, hospitals, offices of the state)
+  hall        class 3 (industrial halls, railway workshops)
+  panel       class 7 (prefabricated concrete slab blocks)
 """
 import json, math, os, zlib
 
-FAMILIES = ("tenement", "interwar", "cube", "village", "villa", "mav", "oldtown", "garden", "civic", "szocreal")
+FAMILIES = ("tenement", "interwar", "cube", "village", "villa", "mav", "oldtown", "garden", "civic", "szocreal",
+            "lakopark", "teglablokk", "hall", "panel")
 PROCEDURAL = 15
 
 
@@ -40,6 +43,10 @@ def category(cls, h, flat):
         return "flats"
     if cls == 8:
         return "public"
+    if cls == 3:
+        return "hall"
+    if cls == 7:
+        return "panel"
     return None
 
 

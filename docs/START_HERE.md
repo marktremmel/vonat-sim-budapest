@@ -21,6 +21,8 @@ Around the trains there is a whole region:
 
 ## Current session
 
+- **Vision & Deep Review (Nov 2026):** [DIORAMA_VISION_AND_MASTER_PLAN.md](DIORAMA_VISION_AND_MASTER_PLAN.md) captures the deep visual/architectural critique, the "Living Regional Diorama + Curated Experiences + Hero/Sandbox" product vision, and the 4-stage refinement roadmap.
+- **Multi-Agent World Refinement Roadmap (Nov 2026):** [WORLD_REFINEMENT_ROADMAP.md](WORLD_REFINEMENT_ROADMAP.md) holds the Phase 1 forensic root-cause report (7 systemic issues), the 6-agent orchestration/file-ownership matrix, and all 39 Budapest & Danube Bend Hero Zones with coordinates, city tiles, and execution batches.
 - **What to do next:** [ROADMAP.md](ROADMAP.md) has the stages, and [OWNER_BACKLOG.md](OWNER_BACKLOG.md) is the list of record.
 - **The current session:** `SESSION_S19.md` (14 Oct, by Antigravity, rewritten after review: hero / on-foot mode with a blast, the map that opens and drops a pin, tram stop names, re-baked maps; §7 lists the eight bugs the review fixed).
 - **Before it:** `SESSION_S18.md` (13 Oct: animated 3D pedestrian models, street furniture, picture tests, bus & horse models, Bzmot).
@@ -121,6 +123,8 @@ unchanged, and rerun `ground_filter.py`.
 | file | use it for | trust |
 | --- | --- | --- |
 | `docs/START_HERE.md` | orientation | current |
+| `docs/DIORAMA_VISION_AND_MASTER_PLAN.md` | Living Diorama + Hero/Sandbox vision, forensic visual critique, 4-stage polish roadmap | current (Nov 2026) |
+| `docs/WORLD_REFINEMENT_ROADMAP.md` | Phase 1 forensic root-cause audit, 6-agent sync protocol, 39 Hero Zones & 10-batch plan | current (Nov 2026) |
 | `docs/ROADMAP.md` | the stages ahead, the feedback deep dive, the recommended order | current (26 Sep) |
 | `docs/SESSION_S18.md` | the model pipeline's first part: animated people | current (13 Oct) |
 | `docs/WHERE_NEXT.md` | engine options, and a five-step plan to make the game easier to extend | current (Oct, S-17) |

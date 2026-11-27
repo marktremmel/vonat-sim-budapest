@@ -16,6 +16,10 @@ export const mTitle = m => tt(m.title, m.title_en || m.title);
 export const mText = m => tt(m.text, m.text_en || m.text);
 
 export const MISSIONS = [
+  { id: "m70-multimodal", tier: 0, line: "line70", scenario: "Z70", stock: "KISS", from: "Budapest-Nyugati", to: "Vác",
+    hour: 16.8, day: 160, wx: "derult", title: "Multimodális átszállás", title_en: "Multi-Modal Transfer",
+    text: "Érkezz a Nyugatihoz autóval vagy villamossal, lépj a peronra [E], és szállj be a zónázó KISS motorvonatba Vác felé. Pontos indulás 16:50-kor.",
+    text_en: "Arrive at Nyugati by car or tram, step onto the platform with [E], and board the Z70 double-decker KISS to Vác. On-time departure at 16:50." },
   { id: "m70-elso", tier: 0, line: "line70", scenario: "S70", stock: "FLIRT", from: "Budapest-Nyugati", to: "Rákospalota-Újpest",
     hour: 10, day: 140, wx: "derult", title: "Első kör", title_en: "First run",
     text: "Egy FLIRT, három megálló a városban. W vontat, S fékez: állj meg a megállóhely jelénél, ne előtte, ne utána.",

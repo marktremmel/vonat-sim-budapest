@@ -71,19 +71,20 @@ export class Streams {
     const push = (x, y, n, c) => { V.push(x, y, -n); C.push(c[0], c[1], c[2]); };
     for (const { hw, bw, pts } of runs) {
       if (pts.length < 2) continue;
-      // per-point normals (mitred), heights, and the five offsets of the
-      // cross-section: bank, mud edge, water, water, mud edge, bank
-      const off = [-hw - bw, -hw - 0.25, -hw, hw, hw + 0.25, hw + bw];
-      const col = [STREAM_BANK, STREAM_MUD, STREAM_WATER, STREAM_WATER, STREAM_MUD, STREAM_BANK];
+      // per-point normals (mitred), heights, and the seven offsets of the
+      // cross-section: outer bank feather, bank crest, mud slope, water bed, water bed, mud slope, bank crest, outer bank feather
+      const off = [-hw - bw - 0.55, -hw - bw * 0.55, -hw - 0.25, -hw, hw, hw + 0.25, hw + bw * 0.55, hw + bw + 0.55];
+      const col = [STREAM_BANK, STREAM_BANK, STREAM_MUD, STREAM_WATER, STREAM_WATER, STREAM_MUD, STREAM_BANK, STREAM_BANK];
+      const lift = [0.05, 0.22, 0.09, 0.04, 0.04, 0.09, 0.22, 0.05];
       const rows = pts.map((p, i) => {
         const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
         const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
         const nx = -dy / L, ny = dx / L;
         const wet = this.coverIsWater(p[0], p[1]);
-        return off.map((o) => {
+        return off.map((o, idx) => {
           const x = p[0] + nx * o, n = p[1] + ny * o, g = demAt(x, n);
-          // the water lies a little lower than its banks
-          return [x, g + (Math.abs(o) <= hw + 0.01 ? 0.10 : 0.18), n, wet || !isFinite(g)];
+          // Channel cross-section: water bed recessed below angled mud/grass banks
+          return [x, g + lift[idx], n, wet || !isFinite(g)];
         });
       });
       for (let i = 0; i + 1 < rows.length; i++) {

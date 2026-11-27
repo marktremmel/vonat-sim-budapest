@@ -1,4 +1,7 @@
 import { tt, LANG } from "./i18n.js";
+import { PRECIP, PRECIP_EN, compass, visibilityOf, fmtVis } from "./weather.js";
+import { ASPECT_NAME } from "./traffic.js";
+import { PLAYER_VEHICLES } from "./car.js";
 // The canvas overlay. Everything drawn in 2D over the finished scene:
 // the hill and place labels, the inset map, the speed and brake read-outs
 // and the banners. It reads the frame's state and writes nothing back.
@@ -33,7 +36,7 @@ export function isAuthenticStreetOrSquare(name) {
   return /(?<!\p{L})(utca|út|útja|körút|krt\.?|tér|tere|rakpart|rkp\.?|híd|fasor|sétány|sor|köz|árok|dűlő|lejtő|központ)(?!\p{L})/iu.test(n);
 }
 
-function drawStreetSign(c, W, H, s, streetName) {
+function drawStreetSign(c, W, H, s, streetName, state) {
   if (!streetName || state.bareLevel >= 1 || state.panel || !isAuthenticStreetOrSquare(streetName)) return;
   c.save();
   const padX = 14 * s, padY = 7 * s;
@@ -79,27 +82,65 @@ function drawStreetSign(c, W, H, s, streetName) {
   c.restore();
 }
 
+function bkkTransitStyle(r) {
+  if (!r) return { bg: "rgba(245, 196, 20, 0.98)", fg: "#111417", label: tt("Budapest villamos", "Budapest tram"), model: "Tatra T5C5 / Ganz CSMG", maxKmh: 50 };
+  if (r.mode === "metro") {
+    const isM1 = r.ref === "M1", isM4 = r.ref === "M4";
+    return {
+      bg: isM1 ? "rgba(255, 212, 0, 0.98)" : isM4 ? "rgba(0, 166, 81, 0.98)" : "rgba(228, 31, 24, 0.98)",
+      fg: isM1 ? "#111417" : "#ffffff",
+      label: tt("Budapest metró", "Budapest metro"),
+      model: isM1 ? "Millenniumi Földalatti (M1)" : isM4 ? "Alstom Metropolis AM4-M4" : "Alstom Metropolis AM5-M2",
+      maxKmh: 75,
+    };
+  }
+  if (r.mode === "bus") {
+    return {
+      bg: "rgba(0, 159, 227, 0.98)", fg: "#ffffff",
+      label: tt("BKK busz", "BKK bus"),
+      model: r.model?.[4] === "bus_artic" ? "Mercedes-Benz Conecto G (18 m)" : "Mercedes-Benz Citaro (12 m)",
+      maxKmh: 50,
+    };
+  }
+  if (r.mode === "trolley") {
+    return {
+      bg: "rgba(214, 40, 40, 0.98)", fg: "#ffffff",
+      label: tt("BKK trolibusz", "BKK trolleybus"),
+      model: r.model?.[4] === "trolley_artic" ? "Solaris-Škoda Trollino 18" : "Solaris-Škoda Trollino 12",
+      maxKmh: 50,
+    };
+  }
+  return {
+    bg: "rgba(245, 196, 20, 0.98)", fg: "#111417",
+    label: tt("Budapest villamos", "Budapest tram"),
+    model: r.ref === "4" || r.ref === "6" ? "Combino Supra (54 m)" : r.ref === "1" ? "CAF Urbos 3 (56 m)" : "Tatra T5C5 / Ganz CSMG",
+    maxKmh: 50,
+  };
+}
+
 function drawTramHud(c, W, H, s, st, world) {
+  const state = st.state;
   const T = state.tram;
   const trams = window.__trams;
   if (!T || !trams) return;
   const r = trams.routes[T.ri];
   if (!r) return;
+  const sty = bkkTransitStyle(r);
   const kmh = (T.v != null ? T.v : (T.manual ? (T.manualV || 0) : 9.0)) * 3.6;
   const bh = 82 * s;
   const g = c.createLinearGradient(0, H - bh, 0, H);
   g.addColorStop(0, "rgba(6,12,16,0)"); g.addColorStop(1, "rgba(6,12,16,.90)");
   c.fillStyle = g; c.fillRect(0, H - bh, W, bh);
 
-  // Left card: Tram line badge + destination
+  // Left card: BKK line badge + destination
   const badgeW = 48 * s, badgeH = 40 * s;
   const badgeX = 20 * s, badgeY = H - 68 * s;
-  c.fillStyle = "rgba(245, 196, 20, 0.98)"; // BKK Tram Yellow
+  c.fillStyle = sty.bg;
   c.beginPath();
   if (c.roundRect) c.roundRect(badgeX, badgeY, badgeW, badgeH, 6 * s);
   else c.fillRect(badgeX, badgeY, badgeW, badgeH);
   c.fill();
-  c.fillStyle = "#111417";
+  c.fillStyle = sty.fg;
   c.font = `800 ${Math.round(23 * s)}px "Archivo", system-ui, sans-serif`;
   c.textAlign = "center";
   c.fillText(r.ref, badgeX + badgeW * 0.5, badgeY + badgeH * 0.72);
@@ -108,7 +149,7 @@ function drawTramHud(c, W, H, s, st, world) {
   // Line destination and vehicle type
   c.fillStyle = "rgba(240,248,252,.98)";
   c.font = `700 ${Math.round(15 * s)}px "IBM Plex Sans", system-ui, sans-serif`;
-  c.fillText(`${r.to ? "→ " + r.to : tt("Budapest villamos", "Budapest tram")}`, badgeX + badgeW + 12 * s, badgeY + 16 * s);
+  c.fillText(`${r.to ? "→ " + r.to : sty.label}`, badgeX + badgeW + 12 * s, badgeY + 16 * s);
   c.fillStyle = "rgba(150,180,196,.88)";
   c.font = `500 ${Math.round(11 * s)}px "IBM Plex Mono", monospace`;
   if (state.paused) {
@@ -116,8 +157,7 @@ function drawTramHud(c, W, H, s, st, world) {
     c.font = `700 ${Math.round(12 * s)}px "IBM Plex Sans", system-ui, sans-serif`;
     c.fillText(tt("⏸ SZÜNET (Space: folytatás)", "⏸ PAUSED (Space: resume)"), badgeX + badgeW + 12 * s, badgeY - 5 * s);
   }
-  const mdlName = r.ref === "4" || r.ref === "6" ? "Combino Supra (54 m)" : r.ref === "1" ? "CAF Urbos 3 (56 m)" : "Tatra T5C5 / Ganz CSMG";
-  c.fillText(`${mdlName} · ${kmh.toFixed(0)} km/h (max 50)`, badgeX + badgeW + 12 * s, badgeY + 34 * s);
+  c.fillText(`${sty.model} · ${kmh.toFixed(0)} km/h (max ${sty.maxKmh})`, badgeX + badgeW + 12 * s, badgeY + 34 * s);
 
   // Center card: Next stop and distance
   const nextStop = T.nextStop;
@@ -198,7 +238,7 @@ export const CHAR_MODELS = [
   { id: 23, gender: "f", name: "Nő #9 (Modern)", en: "Female #9 (Modern)" }
 ];
 
-function drawHeroHud(c, W, H, s) {
+function drawHeroHud(c, W, H, s, state) {
   const p = state.person;
   if (!p) return;
   const vx = p.v ? p.v[0] : 0, vy = p.v ? p.v[1] : 0, vz = p.v ? p.v[2] : 0;
@@ -258,26 +298,63 @@ function drawHeroHud(c, W, H, s) {
   c.fillText(controlsHint, 16 * s, H - 18 * s);
 }
 
-function drawCarHud(c, W, H, s) {
+export function drawPrompt(c, W, H, s, prompt) {
+  if (!prompt || !prompt.text) return;
+  c.save();
+  c.font = `700 ${Math.round(14 * s)}px "Archivo", system-ui, sans-serif`;
+  const tw = c.measureText(prompt.text).width;
+  const pw = tw + 48 * s, ph = 38 * s;
+  const px = (W - pw) / 2, py = H * 0.76;
+
+  c.fillStyle = "rgba(10, 18, 26, 0.88)";
+  c.beginPath();
+  if (c.roundRect) c.roundRect(px, py, pw, ph, 19 * s);
+  else c.fillRect(px, py, pw, ph);
+  c.fill();
+
+  const pulse = 0.6 + 0.4 * Math.sin(performance.now() * 0.006);
+  c.strokeStyle = `rgba(63, 203, 210, ${pulse})`;
+  c.lineWidth = 1.8 * s;
+  c.stroke();
+
+  c.fillStyle = "rgba(63, 203, 210, 0.98)";
+  c.font = `800 ${Math.round(13.5 * s)}px "IBM Plex Mono", monospace`;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillText(`[${prompt.key || "E"}]`, px + 22 * s, py + ph / 2);
+
+  c.fillStyle = "rgba(240, 248, 255, 0.98)";
+  c.font = `700 ${Math.round(13 * s)}px "IBM Plex Sans", sans-serif`;
+  c.textAlign = "left";
+  c.fillText(prompt.text, px + 40 * s, py + ph / 2);
+
+  c.restore();
+}
+
+function drawCarHud(c, W, H, s, state) {
   const car = state.car;
   const kmh = Math.abs(car.v) * 3.6;
-  c.fillStyle = "rgba(8,16,22,.62)"; c.fillRect(16*s, H - 118*s, 220*s, 62*s);
+  const veh = PLAYER_VEHICLES[car.vehIdx || 0] || PLAYER_VEHICLES[0];
+  c.fillStyle = "rgba(8,16,22,.65)"; c.fillRect(16*s, H - 124*s, 240*s, 70*s);
   c.fillStyle = "rgba(240,248,252,.96)";
   c.font = `700 ${Math.round(34*s)}px "Archivo", system-ui, sans-serif`;
-  c.fillText(kmh.toFixed(0), 28*s, H - 74*s);
+  c.fillText(kmh.toFixed(0), 28*s, H - 76*s);
   c.font = `500 ${Math.round(11*s)}px "IBM Plex Mono", monospace`;
   c.fillStyle = "rgba(150,180,196,.9)";
-  c.fillText(`km/h${car.v < -0.3 ? tt(" · hátra", " · reverse") : ""}${car.onBridge ? tt(" · hídon", " · on a bridge") : ""}`, 100*s, H - 74*s);
-  c.fillText(tt("autó", "car"), 28*s, H - 104*s);
+  c.fillText(`km/h${car.v < -0.3 ? tt(" · hátra", " · reverse") : ""}${car.onBridge ? tt(" · hídon", " · on a bridge") : ""}`, 100*s, H - 76*s);
+  c.fillStyle = "rgba(63,203,210,.95)";
+  c.font = `600 ${Math.round(11.5*s)}px "IBM Plex Sans", sans-serif`;
+  const icon = veh.kind === "bike" ? "🚲" : veh.kind === "scooter" ? "🛴" : (veh.kind === "bus_solo" || veh.kind === "bus_artic" || veh.kind === "trolley") ? "🚌" : "🚗";
+  c.fillText(`${icon} ${tt(veh.name, veh.nameEn)} [${(car.vehIdx || 0) + 1}/${PLAYER_VEHICLES.length}]`, 28*s, H - 106*s);
   c.fillStyle = "rgba(150,180,196,.85)";
   c.font = `400 ${Math.round(10.5*s)}px "IBM Plex Mono", monospace`;
-  c.fillText(tt("W gáz · S fék / hátra · A/D kormány · Space kézifék · C vezetőülés · görgő: távolság", "W throttle · S brake / reverse · A/D steer · Space handbrake · C driver's seat · wheel: distance"), 16*s, H - 16*s);
+  c.fillText(tt("W gáz · S fék / hátra · A/D kormány · Space kézifék · V járműváltás · C fülke", "W throttle · S brake / reverse · A/D steer · Space handbrake · V vehicle · C seat"), 16*s, H - 16*s);
   c.fillStyle = "rgba(63,203,210,.95)";
   c.font = `600 ${Math.round(13*s)}px "IBM Plex Mono", monospace`;
   c.fillText(tt("Esc — vissza a vonatra", "Esc — back to the train"), 16*s, H - 34*s);
 }
 
-function drawPlaneHud(c, W, H, s) {
+function drawPlaneHud(c, W, H, s, state) {
   const pl = state.plane;
   const T = (window.SIM && SIM.PLANES && SIM.PLANES[pl.type]) || { name: pl.type };
   const spd = Math.hypot(pl.vel[0], pl.vel[1], pl.vel[2]) * 3.6;
@@ -319,6 +396,7 @@ function drawPlaneHud(c, W, H, s) {
 // The inset map (and the full map on Tab): the line, every other train,
 // and where the camera is and which way it looks. Drawn in flight too.
 function drawMap(c, W, H, s, st, world) {
+  const state = st.state;
   const { imgMap, routeData, mapMeta } = world;
   {
     const full = state.map;
@@ -512,13 +590,14 @@ function drawMap(c, W, H, s, st, world) {
           const tmX = tx - tmW * 0.5, tmY = ty - (showFullTramBox ? 28 : 18) * s * labelScale;
           state.hitMapTrams.push({ x: tx, y: ty, r: 16 * s, w: tmW, h: tmH, bx: tmX, by: tmY, route: r, ri, dep: tNow - age });
 
+          const sty = bkkTransitStyle(r);
           // Crisp circular vehicle marker with line number
-          c.fillStyle = "rgba(245, 196, 20, 0.98)"; // BKK Tram Yellow
+          c.fillStyle = sty.bg;
           c.beginPath(); c.arc(tx, ty, (full ? 4.5 : 2.5) * s, 0, Math.PI * 2); c.fill();
           c.strokeStyle = "#12161a"; c.lineWidth = 1 * s; c.stroke();
 
           if (full) {
-            c.fillStyle = "#111417";
+            c.fillStyle = sty.fg;
             c.font = `800 ${Math.round(8 * s)}px "Archivo", sans-serif`;
             c.textAlign = "center";
             c.fillText(r.ref, tx, ty + 2.8 * s);
@@ -529,7 +608,7 @@ function drawMap(c, W, H, s, st, world) {
               if (!overlaps) {
                 usedTramBoxes.push([tx, ty]);
                 // Pointer down to vehicle dot
-                c.fillStyle = "rgba(245, 196, 20, 0.95)";
+                c.fillStyle = sty.bg;
                 c.beginPath();
                 c.moveTo(tx, ty - 4 * s);
                 c.lineTo(tx - 3 * s, tmY + tmH);
@@ -537,33 +616,33 @@ function drawMap(c, W, H, s, st, world) {
                 c.closePath();
                 c.fill();
 
-                // Tram callout box
+                // Transit callout box
                 c.fillStyle = "rgba(16, 20, 24, 0.94)";
                 c.beginPath();
                 if (c.roundRect) c.roundRect(tmX, tmY, tmW, tmH, 3.5 * s);
                 else c.fillRect(tmX, tmY, tmW, tmH);
                 c.fill();
-                c.strokeStyle = "rgba(245, 196, 20, 0.9)";
+                c.strokeStyle = sty.bg;
                 c.lineWidth = 1.0 * s;
                 c.stroke();
 
-                // Yellow line number pill
+                // Line number pill
                 const pillW = 20 * s * labelScale;
-                c.fillStyle = "rgba(245, 196, 20, 0.98)";
+                c.fillStyle = sty.bg;
                 c.fillRect(tmX + 2.5 * s, tmY + 2.5 * s, pillW, tmH - 5 * s);
-                c.fillStyle = "#111417";
+                c.fillStyle = sty.fg;
                 c.font = `800 ${Math.round(8 * s * labelScale)}px "Archivo", sans-serif`;
                 c.textAlign = "center";
                 c.fillText(r.ref, tmX + 2.5 * s + pillW * 0.5, tmY + tmH * 0.68);
 
-                // Tram destination & boarding prompt
+                // Transit destination & boarding prompt
                 c.textAlign = "left";
                 c.fillStyle = "rgba(245, 248, 252, 0.95)";
                 c.font = `700 ${Math.round(7.2 * s * labelScale)}px "IBM Plex Sans", sans-serif`;
-                const destStr = (r.to || (r.model ? r.model.name : "Villamos")).slice(0, 14);
+                const destStr = (r.to || sty.label).slice(0, 14);
                 c.fillText(destStr, tmX + pillW + 5 * s, tmY + tmH * 0.44);
 
-                c.fillStyle = "rgba(245, 196, 20, 0.92)";
+                c.fillStyle = sty.bg;
                 c.font = `500 ${Math.round(6.2 * s * labelScale)}px "IBM Plex Mono", monospace`;
                 c.fillText(`[${tt("Felszállás", "Board")}]`, tmX + pillW + 5 * s, tmY + tmH * 0.85);
               }
@@ -877,6 +956,8 @@ function drawMap(c, W, H, s, st, world) {
 }
 
 export function drawHud(c, canvas, st, world) {
+  const state = st.state;
+  const fmtH = (h) => { const m = Math.round(((h % 24) + 24) % 24 * 60); return `${String((m / 60) | 0).padStart(2, "0")}.${String(m % 60).padStart(2, "0")}`; };
   const { imgMap, routeData, mapMeta } = world;
   const W = canvas.width, H = canvas.height, s = W / 1200;
   c.clearRect(0, 0, W, H);
@@ -969,11 +1050,11 @@ export function drawHud(c, canvas, st, world) {
   if (state.bareLevel === 1) return;
   // in the plane and the car the names were never drawn at all (the Pilis
   // from the air had no hill on it); now they are, under their own read-outs
-  if (state.person && state.person.active) { drawHeroHud(c, W, H, s); drawStreetSign(c, W, H, s, state.currentStreet); drawMap(c, W, H, s, st, world); return; }
-  if (state.plane && state.plane.active) { drawPlaneHud(c, W, H, s); drawStreetSign(c, W, H, s, state.currentStreet); drawMap(c, W, H, s, st, world); return; }
-  if (state.car && state.car.active) { drawCarHud(c, W, H, s); drawStreetSign(c, W, H, s, state.currentStreet); drawMap(c, W, H, s, st, world); return; }
-  if (state.tram) { drawTramHud(c, W, H, s, st, world); drawStreetSign(c, W, H, s, state.currentStreet); drawMap(c, W, H, s, st, world); return; }
-  drawStreetSign(c, W, H, s, state.currentStreet);
+  if (state.person && state.person.active) { drawHeroHud(c, W, H, s, state); drawPrompt(c, W, H, s, state.prompt); drawMessages(c, H, s, st, 86 * s); drawStreetSign(c, W, H, s, state.currentStreet, state); drawMap(c, W, H, s, st, world); return; }
+  if (state.plane && state.plane.active) { drawPlaneHud(c, W, H, s, state); drawMessages(c, H, s, st, 86 * s); drawStreetSign(c, W, H, s, state.currentStreet, state); drawMap(c, W, H, s, st, world); return; }
+  if (state.car && state.car.active) { drawCarHud(c, W, H, s, state); drawPrompt(c, W, H, s, state.prompt); drawMessages(c, H, s, st, 86 * s); drawStreetSign(c, W, H, s, state.currentStreet, state); drawMap(c, W, H, s, st, world); return; }
+  if (state.tram) { drawTramHud(c, W, H, s, st, world); drawPrompt(c, W, H, s, state.prompt); drawMessages(c, H, s, st, 86 * s); drawStreetSign(c, W, H, s, state.currentStreet, state); drawMap(c, W, H, s, st, world); return; }
+  drawStreetSign(c, W, H, s, state.currentStreet, state);
   drawMap(c, W, H, s, st, world);
 
   // station banner — the stop was happening but was easy to miss
@@ -1036,6 +1117,8 @@ export function drawHud(c, canvas, st, world) {
       c.fillText(banner, bx + 18*s, by + 25*s);
     }
   }
+
+  if (state.prompt) drawPrompt(c, W, H, s, state.prompt);
 
   // FPV Drone HUD telemetry (Betaflight / DJI style OSD)
   if (state.drone && state.drone.active) {
@@ -1158,7 +1241,7 @@ export function drawHud(c, canvas, st, world) {
                    [`${follow.cars} kocsi · km ${(follow.m/1000).toFixed(2)}`, F(400, 11, "m"), DIM]);
   else if (next) {
     const d = (next.km*1000 - st.driver.m) * st.route.dir;
-    cell([next.name, F(600, 15), BRIGHT], [`${(d/1000).toFixed(2)} km · km ${okm.toFixed(1)} · ${fmtTime(state.hour)}`, F(400, 11, "m"), DIM]);
+    cell([next.name, F(600, 15), BRIGHT], [`${(d/1000).toFixed(2)} km · km ${okm.toFixed(1)} · ${fmtH(state.hour)}`, F(400, 11, "m"), DIM]);
   }
   // controller: lever, traction and brake bars
   if (!follow) cells.push({ custom: (x) => {

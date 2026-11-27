@@ -2,37 +2,45 @@ import * as S from "./shaders.js";
 import { Sound } from "./audio.js";
 import { drawPanel } from "./panel.js";
 import { buildLandmarks, buildTrainsheds, setLandmarkWater } from "./landmarks.js";
+import { buildHeroZonesP4 } from "./herozones_p4.js";
 import { buildParts } from "./parts.js";
 import { CityTiles, metresPerDegree } from "./city.js";
 import { Solids } from "./collide.js";
-import { makeCar, stepCar, carGeometry } from "./car.js";
+import { makeCar, stepCar, carGeometry, PLAYER_VEHICLES, triggerCarBail } from "./car.js";
 import { drawInstruments, buildCab } from "./cab.js";
 import { CLOUD_TYPES } from "./clouds.js";
-import { SITUATIONS, resolveWeather, weatherAt, stepFront, weatherPalette, weatherDecks,
-         precipVelocity, windVector, compass, visibilityOf, fmtVis,
-         PRECIP, PRECIP_EN, pickSituation, queueFront } from "./weather.js";
+import {
+  SITUATIONS, resolveWeather, weatherAt, stepFront, weatherPalette, weatherDecks,
+  precipVelocity, windVector, compass, visibilityOf, fmtVis,
+  PRECIP, PRECIP_EN, pickSituation, queueFront
+} from "./weather.js";
 import { Foliage } from "./foliage.js";
+import { ShadowMap } from "./shadows.js";
 import { compile, texFromImage, gridMesh, M4, norm, cross, add, scale, sub } from "./engine.js";
 import { LAYERS, drawHud, isAuthenticStreetOrSquare } from "./hud.js";
 import { installInput } from "./input.js";
 import { Route, Driver, KISS, STOCKS, LEVER_MAX } from "./route.js";
-import { UNIFIED_FRAME, localToUnified, unifiedToLocal, geoToUnified, unifiedToGeo, MultiRoute, LINE_OFFSETS } from "./unified.js";
+import { UNIFIED_FRAME, localToUnified, unifiedToLocal, geoToUnified, unifiedToGeo, geoToLocal, localToGeo, MultiRoute, LINE_OFFSETS } from "./unified.js";
 import { AirTraffic, makePlane, stepPlane, buildAircraft, buildCockpit, PLANES } from "./aircraft.js";
 import { buildPOIs, pickPOI, stepDirector } from "./tour.js";
 import { sunPosition, sunVector, skyPalette, dateOfYear, seasonOf } from "./env.js";
 import { buildCityExtras, buildParkThings, setNoPierAt } from "./geom.js";
-import { buildTrack, buildCorridor, buildRoads, unpackBuildings, unpackRoads,
-         unpackPolyBuildings, buildPolyBuildings, buildWalls, graffitiSpots, prepareUnderpasses, unpackRails, buildYardTracks,
-         boxMesh, buildStations, boardAtlas, buildSignals, buildCrossings,
-         buildPlatformPeople, buildPlatformLamps,
-         buildBufferStops, roadSurfaceAt, underpassDip, setShoulders,
-         osmPlatformSections, buildFootbridges, buildWalkers, buildHorses } from "./geom.js";
+import {
+  buildTrack, buildCorridor, buildRoads, unpackBuildings, unpackRoads,
+  unpackPolyBuildings, buildPolyBuildings, buildWalls, graffitiSpots, prepareUnderpasses, unpackRails, buildYardTracks,
+  boxMesh, buildStations, boardAtlas, buildSignals, buildCrossings,
+  buildPlatformPeople, buildPlatformLamps,
+  buildBufferStops, roadSurfaceAt, underpassDip, setShoulders,
+  osmPlatformSections, buildFootbridges, buildWalkers, buildHorses
+} from "./geom.js";
 import { buildTrains, CAR_LEN, carLayout } from "./trains.js";
 import { TrainWreck, trackGround } from "./wreck.js";
 import { buildCatenary, buildYardWires } from "./catenary.js";
 import { unpackStructures, buildStructures } from "./structures.js";
-import { Traffic, trackLayout, sideOnLoops, ASPECT, ASPECT_NAME, RoadTraffic, buildRoadTraffic, buildTrafficLights, RT_SPRAY,
-         danubeLane, RiverTraffic, buildRiverTraffic } from "./traffic.js";
+import {
+  Traffic, trackLayout, sideOnLoops, ASPECT, ASPECT_NAME, RoadTraffic, buildRoadTraffic, buildTrafficLights, RT_SPRAY,
+  danubeLane, RiverTraffic, buildRiverTraffic
+} from "./traffic.js";
 import { bindSettings, loadPrefs, savePrefs } from "./settings.js";
 import { RunScore, CATS, starsFor } from "./score.js";
 import { MISSIONS, TIERS, totalStars, renderMissions, scorecardHTML, starStr, dailyMission, DISPATCH, mTitle, tierName } from "./missions.js";
@@ -42,6 +50,7 @@ import { initPhotoFx } from "./photofx.js";
 import { Kisvasut } from "./kisvasut.js";
 import { Particles, VFX_MAX, Murmuration } from "./vfx.js";
 import { Trams } from "./trams.js";
+import { buildMetroUnderground, buildMetroSurfacePortals } from "./metro.js";
 import { Streams } from "./streams.js";
 import { StreetBits } from "./streetbits.js";
 import { Grass } from "./grass.js";
@@ -50,8 +59,8 @@ const RES = { w: 512, h: 288 };            // internal render size, upscaled
 // nested square annuli: each ring has a hole exactly filled by the finer one,
 // so the plane is tiled once and ordinary depth testing sorts everything
 const RINGS = [
-  { half: 1600,  n: 192, hole: 0 },        // ~17 m cells
-  { half: 6400,  n: 176, hole: 0.25 },     // ~73 m
+  { half: 1600, n: 192, hole: 0 },        // ~17 m cells
+  { half: 6400, n: 176, hole: 0.25 },     // ~73 m
   { half: 26000, n: 144, hole: 0.246 },    // ~361 m
 ];
 
@@ -64,22 +73,24 @@ const state = {
   sound: false, lateness: null, panel: false, cab: true,
   wxId: "gomolyos", wxInt: 1.0, cloudType: "", wxT: 0, precipT: 0,
   flash: 0, flashPulses: [], strike: null, wiper: 0, wiperAuto: true, volume: 0.7,
-  exposure: 1.35, bloom: 0.5, lights: 1, night: 0, hornMode: 0, danube: 0,
+  exposure: 1.35, bloom: 0.5, lights: 1, night: 0, hornMode: 0, danube: 0, waterSpeed: 1.0,
   grain: 0.35, chroma: 0.40, vignette: 0.28,
   precipOff: [0, 0, 0],
   panelView: { zoom: 1, pan: 0 },
   sharp: 1.4,                       // internal resolution multiplier
   cine: "off", cineRate: 1.6,      // the animator: what drifts, and how fast
   bare: false,                      // panel and read-outs hidden
-  show: { sky: true, terrain: true, track: true, veg: true,
-          buildings: true, roads: true, catenary: true, structs: true,
-          polys: true, boxes: true },
+  show: {
+    sky: true, terrain: true, track: true, veg: true,
+    buildings: true, roads: true, catenary: true, structs: true,
+    polys: true, boxes: true
+  },
 };
 
 function fmtTime(h) {
   const t = ((h % 24) + 24) % 24;
   return String(Math.floor(t)).padStart(2, "0") + ":" +
-         String(Math.floor((t % 1) * 60)).padStart(2, "0");
+    String(Math.floor((t % 1) * 60)).padStart(2, "0");
 }
 
 /** This used to await `img.decode()`. Chromium never settles that promise
@@ -113,8 +124,10 @@ export async function boot(assets) {
   const world = assets.world, routeData = assets.route;
   const cv = document.getElementById("gl");
   const gl = cv.getContext("webgl2", { antialias: false, depth: true });
-  if (!gl) { document.getElementById("err").textContent =
-    "This needs WebGL2. Try a different browser."; return; }
+  if (!gl) {
+    document.getElementById("err").textContent =
+      "This needs WebGL2. Try a different browser."; return;
+  }
 
   const hud = document.getElementById("hud");
   const hx = hud.getContext("2d");
@@ -128,7 +141,96 @@ export async function boot(assets) {
     const nr = assets.world.near, [mlat, mlon] = metresPerDegree(nr.frame_lat ?? (nr.south + nr.north) / 2);
     return (lat, lon) => [(lon - nr.west) * mlon, (lat - nr.south) * mlat];
   })();
+  const [deakX, deakY] = geoToFrame(47.4979, 19.0545);
+  const isLine70Frame = Math.hypot(deakX - 21130.6, deakY - 4599.3) < 250;
   const texNear = texFromImage(gl, imgNear, { filter: gl.LINEAR });
+  // Sculpt iconic Városliget park hills flattened out by the 25 m DEM so terrain,
+  // park turf, 3D grass, trees, paths, and Hero physics share the real contour
+  const [olofX, olofY] = geoToFrame(47.512188, 19.088060);
+  const [kHillX, kHillY] = geoToFrame(47.511551, 19.089057);
+  const [mHillX, mHillY] = geoToFrame(47.516804, 19.086501);
+  const [ligetMinX, ligetMinY] = geoToFrame(47.5095, 19.0775);
+  const [ligetMaxX, ligetMaxY] = geoToFrame(47.5205, 19.0920);
+  const sculptedHills = [
+    [kHillX, kHillY, 13.0, 62], // Királydomb (clear of Olof Palme Ház)
+    [mHillX, mHillY, 5.0, 48],  // Mimóza-domb (Ballonkilátó)
+  ];
+  {
+    const d = texNear.data, W_ = texNear.w, H_ = texNear.h;
+    const spanX = W_ * world.near.step_m, spanY = H_ * world.near.step_m;
+    const caO = Math.cos(-0.2557), saO = Math.sin(-0.2557);
+    let changed = false;
+    for (const [hx, hy, dhMax, R] of sculptedHills) {
+      if (!isFinite(hx) || !isFinite(hy) || hx < 0 || hx > spanX || hy < 0 || hy > spanY) continue;
+      const u0 = Math.max(0, Math.floor((hx - R) / spanX * W_ - 1));
+      const u1 = Math.min(W_ - 1, Math.ceil((hx + R) / spanX * W_ + 1));
+      const v0 = Math.max(0, Math.floor((1 - (hy + R) / spanY) * H_ - 1));
+      const v1 = Math.min(H_ - 1, Math.ceil((1 - (hy - R) / spanY) * H_ + 1));
+      for (let py = v0; py <= v1; py++) {
+        const wy = (1 - (py + 0.5) / H_) * spanY;
+        for (let px = u0; px <= u1; px++) {
+          const wx = ((px + 0.5) / W_) * spanX;
+          if (isFinite(olofX)) {
+            const dxO = wx - olofX, dyO = wy - olofY;
+            if (Math.abs(dxO * caO + dyO * saO) < 35 && Math.abs(-dxO * saO + dyO * caO) < 19) continue;
+          }
+          const r = Math.hypot(wx - hx, wy - hy);
+          if (r >= R) continue;
+          const dh = dhMax * Math.pow(0.5 + 0.5 * Math.cos(Math.PI * r / R), 1.35);
+          const i = (py * W_ + px) * 4;
+          const curM = (d[i] * 256 + d[i + 1]) * 0.1;
+          const nextDm = Math.max(0, Math.min(65535, Math.round((curM + dh) * 10)));
+          d[i] = nextDm >> 8; d[i + 1] = nextDm & 255;
+          changed = true;
+        }
+      }
+    }
+    // Sculpt steep Gellért-hegy dolomite cliff (wy ∈ [3060, 3920]), keeping Szent Gellért rakpart
+    // flat within 18 m of the Buda shoreline while rising sharply behind the rock buttresses.
+    {
+      const [rkX, rkY] = geoToFrame(47.484, 19.051);
+      if (isLine70Frame && rkX > 18000 && rkX < spanX && rkY > 2500 && rkY < spanY) {
+        const buC = [[3000, 21105], [3200, 20990], [3400, 20855], [3600, 20720], [3800, 20590], [4000, 20465]];
+        const shoreAt = (ny) => {
+          const t = Math.max(0, Math.min(buC.length - 1.0001, (ny - 3000) / 200));
+          const i = Math.floor(t), f = t - i;
+          return buC[i][1] * (1 - f) + buC[i + 1][1] * f;
+        };
+        const u0 = Math.max(0, Math.floor(20280 / spanX * W_));
+        const u1 = Math.min(W_ - 1, Math.ceil(21120 / spanX * W_));
+        const v0 = Math.max(0, Math.floor((1 - 3920 / spanY) * H_));
+        const v1 = Math.min(H_ - 1, Math.ceil((1 - 3060 / spanY) * H_));
+        for (let py = v0; py <= v1; py++) {
+          const wy = (1 - (py + 0.5) / H_) * spanY;
+          if (wy < 3060 || wy > 3920) continue;
+          const envY = Math.min(1, (wy - 3060) / 140) * Math.min(1, (3920 - wy) / 140);
+          const eBank = shoreAt(wy);
+          const pxBank = Math.max(0, Math.min(W_ - 1, Math.round(((eBank - 6) / spanX) * W_ - 0.5)));
+          const bIdx = (py * W_ + pxBank) * 4;
+          const shoreM = (d[bIdx] * 256 + d[bIdx + 1]) * 0.1;
+          for (let px = u0; px <= u1; px++) {
+            const wx = ((px + 0.5) / W_) * spanX;
+            const dist = eBank - wx;
+            if (dist < 18 || dist > 165) continue;
+            const rise = dist < 95 ? (dist - 18) / 77 : Math.max(0, 1 - (dist - 95) / 70);
+            const ridge = Math.pow(rise, 0.72) * (42 + 12 * Math.sin(wy * 0.017));
+            const targetM = shoreM + ridge * envY;
+            const i = (py * W_ + px) * 4;
+            const curM = (d[i] * 256 + d[i + 1]) * 0.1;
+            if (targetM > curM) {
+              const nextDm = Math.max(0, Math.min(65535, Math.round(targetM * 10)));
+              d[i] = nextDm >> 8; d[i + 1] = nextDm & 255;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    if (changed) {
+      gl.bindTexture(gl.TEXTURE_2D, texNear.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W_, H_, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buffer));
+    }
+  }
   const texFar = texFromImage(gl, imgFar, { filter: gl.LINEAR });
   const texCover = texFromImage(gl, imgCover, { filter: gl.NEAREST });
 
@@ -149,12 +251,15 @@ export async function boot(assets) {
     return state.lite ? Math.min(g, 22) : g;
   };
   try { grass = new Grass(gl); } catch (e) { console.warn("grass unavailable", e); }
+  let shadowMap = null;
+  try { shadowMap = new ShadowMap(gl); } catch (e) { console.warn("shadows unavailable", e); }
   const pTrk = compile(gl, S.TRACK_VS, S.TRACK_FS);
   const pVeg = compile(gl, S.VEG_VS, S.VEG_FS);
   const pTree = compile(gl, S.TREE_VS, S.VEG_FS);     // the cadastre's trees, one instance each
   // particles (vfx.js): one instanced draw of camera-facing quads
   const pVfx = compile(gl, S.VFX_VS, S.VFX_FS);
   const vfx = new Particles();
+  let windLeafAcc = 0;
   let murm = null;                                 // the Kispest starlings (vfx.js Murmuration)
   const vfxVao = gl.createVertexArray();
   const vfxInst = gl.createBuffer();
@@ -162,7 +267,7 @@ export async function boot(assets) {
     gl.bindVertexArray(vfxVao);
     const q = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, q);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, vfxInst);
     gl.bufferData(gl.ARRAY_BUFFER, VFX_MAX * 12 * 4, gl.DYNAMIC_DRAW);
@@ -182,7 +287,7 @@ export async function boot(assets) {
   gl.bindVertexArray(floodVao);
   const floodBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, floodBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, 1,1, -1,-1, 1,1, -1,1]), gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
   const pGls = compile(gl, S.GLASS_VS, S.GLASS_FS);
@@ -210,6 +315,8 @@ export async function boot(assets) {
     for (const p of [pTrk, pBld]) { gl.useProgram(p.p); if (p.u.uFacTex) gl.uniform1i(p.u.uFacTex, 6); }
     gl.useProgram(null);
   }
+  const LITE = document.body.classList.contains("touch") || (navigator.deviceMemory || 8) <= 3;
+  state.lite = LITE;
   // The façade kit (tools/bake_facade_kit.py): colour on unit 14, masks on
   // unit 15. uKitFam holds each family's first sheet and count, in the order
   // of tools/facade_zones.py FAMILIES; a family with no sheets has a count of
@@ -223,13 +330,17 @@ export async function boot(assets) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([200, 196, 188, 255]));
       return t;
     });
-    const KIT_FAMILIES = ["tenement", "interwar", "cube", "village", "villa", "mav", "oldtown", "garden", "civic", "szocreal"];
+    const KIT_FAMILIES = ["tenement", "interwar", "cube", "village", "villa", "mav", "oldtown", "garden", "civic", "szocreal", "lakopark", "teglablokk", "hall", "panel", "mav_station"];
     const fams = new Int32Array(KIT_FAMILIES.length * 2);
     let size = [1024, 1024];
     try {
       const meta = await fetch(base + "facade_kit.json").then(r => r.ok ? r.json() : null);
       if (meta && meta.sheets > 0 && meta.families) {
-        const imgs = await Promise.all([loadImage(base + "facade_kit.webp"), loadImage(base + "facade_kit_mask.png")]);
+        const useLite = !!state.lite;
+        const colUrl = base + (useLite && meta.liteAtlas ? "facade_kit_lite.webp" : "facade_kit.webp");
+        const mskUrl = base + (useLite && meta.liteAtlas ? "facade_kit_mask_lite.png" : "facade_kit_mask.png");
+        const imgs = await Promise.all([loadImage(colUrl).catch(() => loadImage(base + "facade_kit.webp")),
+        loadImage(mskUrl).catch(() => loadImage(base + "facade_kit_mask.png"))]);
         imgs.forEach((img, i) => {
           gl.activeTexture(units[i]); gl.bindTexture(gl.TEXTURE_2D, texs[i]);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -265,7 +376,7 @@ export async function boot(assets) {
   gl.bindVertexArray(quadVao);
   const qb = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, qb);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
   // one quad, drawn once per drop
@@ -274,7 +385,7 @@ export async function boot(assets) {
   const dropBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, dropBuf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(
-    [-1,-1, 1,-1, 1,1, -1,-1, 1,1, -1,1]), gl.STATIC_DRAW);
+    [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
   const PRECIP_BOX = 26;                 // half-extent of the drop box, metres
@@ -288,9 +399,9 @@ export async function boot(assets) {
   // Three quads 60° apart (18 vertices). Two at 90° read as a paper X up
   // close and a star from above; three read as a round crown and trunk.
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
-    -1, 0, 0,   1, 0, 0,   1, 1, 0,  -1, 0, 0,   1, 1, 0,  -1, 1, 0,
-    -1, 0, 1,   1, 0, 1,   1, 1, 1,  -1, 0, 1,   1, 1, 1,  -1, 1, 1,
-    -1, 0, 2,   1, 0, 2,   1, 1, 2,  -1, 0, 2,   1, 1, 2,  -1, 1, 2
+    -1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 0, 0, 1, 1, 0, -1, 1, 0,
+    -1, 0, 1, 1, 0, 1, 1, 1, 1, -1, 0, 1, 1, 1, 1, -1, 1, 1,
+    -1, 0, 2, 1, 0, 2, 1, 1, 2, -1, 0, 2, 1, 1, 2, -1, 1, 2
   ]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
   // one tile's cadastre trees: the same X-cross corners, and 8 floats per
@@ -359,7 +470,7 @@ export async function boot(assets) {
     const d = texNear.data, W_ = texNear.w;
     const at = (x, y) => { const i = (y * W_ + x) * 4; return (d[i] * 256 + d[i + 1]) * 0.1; };
     return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy)
-         + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+      + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
   }
 
   function colouredVao(mesh) {
@@ -454,11 +565,14 @@ export async function boot(assets) {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, W, H, 0, gl.RED, gl.FLOAT, out);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
-                          [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    return { tex, data: out, lakes, at: (x, y) => {
-      const u = (x / nearSpanX * W) | 0, v = ((1 - y / nearSpanY) * H) | 0;
-      return u < 0 || v < 0 || u >= W || v >= H ? 0 : out[v * W + u]; } };
+    return {
+      tex, data: out, lakes, at: (x, y) => {
+        const u = (x / nearSpanX * W) | 0, v = ((1 - y / nearSpanY) * H) | 0;
+        return u < 0 || v < 0 || u >= W || v >= H ? 0 : out[v * W + u];
+      }
+    };
   })();
   const ctx = assets.context;
   const roadWays = ctx.roads ? unpackRoads(ctx.roads.data, ctx.roads.count, !!ctx.roads.lanes) : [];
@@ -484,9 +598,9 @@ export async function boot(assets) {
       let best = Infinity, y0 = NaN, m = NaN, bi = -1;
       const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
       for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
-        for (const i of grid.get((cx+dx) + "," + (cy+dy)) || []) {
+        for (const i of grid.get((cx + dx) + "," + (cy + dy)) || []) {
           const p = D2[i];
-          const d = Math.hypot(p[0]-x, p[1]-y);
+          const d = Math.hypot(p[0] - x, p[1] - y);
           if (d < best) { best = d; y0 = p[2]; m = p[3]; bi = i; }
         }
       }
@@ -505,8 +619,10 @@ export async function boot(assets) {
     const CELL = 25, G = new Map();
     for (const T of [routeData.track_down, routeData.track_up]) for (let i = 1; i < T.length; i++) {
       const a = T[i - 1], b = T[i];
-      for (const p of [a, b]) { const k = Math.floor(p[0] / CELL) + "," + Math.floor(p[1] / CELL);
-        const L = G.get(k); if (L) L.push([a, b]); else G.set(k, [[a, b]]); }
+      for (const p of [a, b]) {
+        const k = Math.floor(p[0] / CELL) + "," + Math.floor(p[1] / CELL);
+        const L = G.get(k); if (L) L.push([a, b]); else G.set(k, [[a, b]]);
+      }
     }
     return (x, y) => {
       let best = Infinity; const i0 = Math.floor(x / CELL), j0 = Math.floor(y / CELL);
@@ -562,30 +678,34 @@ export async function boot(assets) {
       const side = r.s > 0 ? E.l : E.r, k = Math.round(q[2] / 10);
       side.set(k, Math.max(side.get(k) || 0, Math.min(30, r.d + 3.2 - 4.6)));
     }
-    const at = (M, m) => { const k = Math.round(m / 10); let v = 0;
-      for (let j = -2; j <= 2; j++) v = Math.max(v, M.get(k + j) || 0); return v; };
+    const at = (M, m) => {
+      const k = Math.round(m / 10); let v = 0;
+      for (let j = -2; j <= 2; j++) v = Math.max(v, M.get(k + j) || 0); return v;
+    };
     setShoulders((m, side) => liftAt(m) ? at(side > 0 ? E.l : E.r, m) : 0, liftAt);
   }
   // roads that pass under the line: their floor (geom.js prepareUnderpasses),
   // which the corridor digs its cutting to and the road and the cars use
   const underpasses = prepareUnderpasses(roadWays, (ctx.roads && ctx.roads.widths) ? ctx.roads.widths : [], demAt, railDistAt);
   const corridor = colouredVao(buildCorridor(routeData.track_down, demAt, coverAt, 1, routeData.bridges || [], underpasses,
-                                                     (routeData.raised || []).length > 0 || (routeData.tunnels || []).length > 0,
-                                                     routeData.tunnels || []));
+    (routeData.raised || []).length > 0 || (routeData.tunnels || []).length > 0,
+    routeData.tunnels || []));
 
   // two platforms only where the formation actually widens: Vác 9 roads,
   // Szob 10, Nagymaros 6, Verőce 4, Vác-Alsóváros 4. Kismaros,
   // Nagymaros-Visegrád, Zebegény and Szob alsó are two-track halts.
   const MAJOR = new Set(["Vác", "Szob", "Nagymaros", "Verőce", "Vác-Alsóváros",
-                         // line 2
-                         "Esztergom", "Dorog", "Pilisvörösvár", "Piliscsaba", "Óbuda", "Solymár"]);
+    // line 2
+    "Esztergom", "Dorog", "Pilisvörösvár", "Piliscsaba", "Óbuda", "Solymár"]);
   // traffic: block occupancy over the synthesised signal plan
   const traffic = new Traffic(route, routeData.signals, assets.timetable);
   const POIS = buildPOIs(routeData, (assets.context || {}).landmarks);
   const poiSeen = new Map();
-  const playerTrain = { dir: 1, m: driver.m, v: 0, length: KISS.lengthM,
-                        carLen: 26, carH: 4.6, cars: 6, col: [0.05,0.42,0.45],
-                        svc: { id: "player", pattern: "all" }, aspect: 3 };
+  const playerTrain = {
+    dir: 1, m: driver.m, v: 0, length: KISS.lengthM,
+    carLen: 26, carH: 4.6, cars: 6, col: [0.05, 0.42, 0.45],
+    svc: { id: "player", pattern: "all" }, aspect: 3
+  };
   traffic.trains.push(playerTrain);
 
   function dynamicVao(withNormals = false) {
@@ -645,8 +765,8 @@ export async function boot(assets) {
       const tex = gl.createTexture();
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.activeTexture(gl.TEXTURE0);
@@ -796,8 +916,10 @@ export async function boot(assets) {
     if (!people3d) return;
     const P = people3d.people;
     for (const q of P) q.inst.length = 0;
-    const add = (a, i) => { const q = P[Math.min(P.length - 1, (a[i + 5] * P.length) | 0)];
-      q.inst.push(a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], 0.0, a[i + 6], a[i + 7], a[i + 8], a[i + 9], a[i + 10], a[i + 11]); };
+    const add = (a, i) => {
+      const q = P[Math.min(P.length - 1, (a[i + 5] * P.length) | 0)];
+      q.inst.push(a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], 0.0, a[i + 6], a[i + 7], a[i + 8], a[i + 9], a[i + 10], a[i + 11]);
+    };
     for (let i = 0; i < pplWalk.length; i += 12) add(pplWalk, i);
     for (let i = 0; i < pplStand.length; i += 12)
       if (Math.abs(pplStand[i] - camX) < 700 && Math.abs(pplStand[i + 2] + camZ) < 700) add(pplStand, i);
@@ -824,7 +946,7 @@ export async function boot(assets) {
     }
     state.people3dN = total;
   }
-  function drawPeople(vp, eye, sunDir, pal, lift) {
+  function drawPeople(vp, eye, sunDir, pal, lift, env) {
     if (!people3d || !state.people3dN) return;
     gl.useProgram(pPpl.p);
     gl.uniformMatrix4fv(pPpl.u.uVP, false, vp);
@@ -839,6 +961,17 @@ export async function boot(assets) {
     gl.uniform3fv(pPpl.u.uFogCol, pal.horizon);
     gl.uniform1f(pPpl.u.uFogDensity, pal.fog);
     gl.uniform1f(pPpl.u.uLift, lift);
+    if (env) {
+      if (pPpl.u.uWet) gl.uniform1f(pPpl.u.uWet, env.wet);
+      if (pPpl.u.uDither) gl.uniform1f(pPpl.u.uDither, 1.0 / 220.0);
+      if (pPpl.u.uCloudDeck) gl.uniform4fv(pPpl.u.uCloudDeck, env.decks.a);
+      if (pPpl.u.uCloudShape) gl.uniform4fv(pPpl.u.uCloudShape, env.decks.aShape);
+      if (pPpl.u.uCloudWind) gl.uniform4fv(pPpl.u.uCloudWind, env.decks.wind);
+      if (pPpl.u.uCloudT) gl.uniform1f(pPpl.u.uCloudT, env.cloudT);
+      if (pPpl.u.uCloudShadow) gl.uniform1f(pPpl.u.uCloudShadow, env.cloudShadow);
+    }
+    setStreetLights(pPpl);
+    setShadows(pPpl, !(env && env.reflect));
     gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, people3d.tex);
     gl.uniform1i(pPpl.u.uTex, 10);
     gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D, people3d.anim);
@@ -853,7 +986,7 @@ export async function boot(assets) {
     });
     gl.activeTexture(gl.TEXTURE0);
   }
-  function drawModels(vp, eye, sunDir, pal, lift) {
+  function drawModels(vp, eye, sunDir, pal, lift, env) {
     if (!carModels || !state.show.roads) return;
     gl.useProgram(pMdl.p);
     gl.uniformMatrix4fv(pMdl.u.uVP, false, vp);
@@ -866,6 +999,17 @@ export async function boot(assets) {
     gl.uniform3fv(pMdl.u.uFogCol, pal.horizon);
     gl.uniform1f(pMdl.u.uFogDensity, pal.fog);
     gl.uniform1f(pMdl.u.uLift, lift);
+    if (env) {
+      if (pMdl.u.uWet) gl.uniform1f(pMdl.u.uWet, env.wet);
+      if (pMdl.u.uDither) gl.uniform1f(pMdl.u.uDither, 1.0 / 220.0);
+      if (pMdl.u.uCloudDeck) gl.uniform4fv(pMdl.u.uCloudDeck, env.decks.a);
+      if (pMdl.u.uCloudShape) gl.uniform4fv(pMdl.u.uCloudShape, env.decks.aShape);
+      if (pMdl.u.uCloudWind) gl.uniform4fv(pMdl.u.uCloudWind, env.decks.wind);
+      if (pMdl.u.uCloudT) gl.uniform1f(pMdl.u.uCloudT, env.cloudT);
+      if (pMdl.u.uCloudShadow) gl.uniform1f(pMdl.u.uCloudShadow, env.cloudShadow);
+    }
+    setStreetLights(pMdl);
+    setShadows(pMdl, !(env && env.reflect));
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, carModels.tex);
     gl.uniform1i(pMdl.u.uTex, 7);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-12.0, -26.0);
@@ -969,11 +1113,13 @@ export async function boot(assets) {
     if ((lineEx.footbridges || []).length) footMesh = buildFootbridges(lineEx.footbridges, demAt, railYXY);
   }
   const stn = buildStations(routeData.stops, routeData.track_down,
-                            routeData.track_up, demAt, MAJOR, osmFor);
+    routeData.track_up, demAt, MAJOR, osmFor);
   if (footMesh && footMesh.count) {
     const cat = (a, b) => { const o = new Float32Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
-    stn.mesh = { verts: cat(stn.mesh.verts, footMesh.verts), cols: cat(stn.mesh.cols, footMesh.cols),
-                 count: stn.mesh.count + footMesh.count };
+    stn.mesh = {
+      verts: cat(stn.mesh.verts, footMesh.verts), cols: cat(stn.mesh.cols, footMesh.cols),
+      count: stn.mesh.count + footMesh.count
+    };
   }
   const platMesh = colouredVao(stn.mesh);
 
@@ -989,16 +1135,16 @@ export async function boot(assets) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const boardInst = new Float32Array(stn.boards.length * 6);
   stn.boards.forEach((b, i) => {
-    boardInst[i*6+0] = b.x; boardInst[i*6+1] = b.y; boardInst[i*6+2] = b.h;
-    boardInst[i*6+3] = i;   boardInst[i*6+4] = b.ang;
-    boardInst[i*6+5] = stn.boards.length;
+    boardInst[i * 6 + 0] = b.x; boardInst[i * 6 + 1] = b.y; boardInst[i * 6 + 2] = b.h;
+    boardInst[i * 6 + 3] = i; boardInst[i * 6 + 4] = b.ang;
+    boardInst[i * 6 + 5] = stn.boards.length;
   });
   const brdVao = gl.createVertexArray();
   gl.bindVertexArray(brdVao);
   const brdQuad = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, brdQuad);
   gl.bufferData(gl.ARRAY_BUFFER,
-    new Float32Array([-1,0, 1,0, 1,2, -1,0, 1,2, -1,2]), gl.STATIC_DRAW);
+    new Float32Array([-1, 0, 1, 0, 1, 2, -1, 0, 1, 2, -1, 2]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const brdBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, brdBuf);
@@ -1017,14 +1163,14 @@ export async function boot(assets) {
     }) : null);
   }
   const roadData = buildRoads(roadWays, (ctx.roads && ctx.roads.widths) ? ctx.roads.widths : [], demAt,
-                              (north) => wA + wB * north, railDistAt);
+    (north) => wA + wB * north, railDistAt);
   const roadMesh = colouredVao(roadData);
   // vehicles drive on the surface the road was laid on
   // the road surface under every car, every frame, was nine DEM samples and a
   // rail-grid search each: kept on a 1 m grid (the ground does not move)
   const surfMemo = new Map();
   const roadSurface = (x, y) => {
-    const k = Math.round(x) * 400009 + Math.round(y);   // (frames reach ~150 km north)
+    const k = Math.round(x * 5) * 2000003 + Math.round(y * 5);   // 0.2 m grid avoids 1 m slope stepping
     let v = surfMemo.get(k);
     if (v === undefined) {
       if (surfMemo.size > 400000) surfMemo.clear();
@@ -1100,6 +1246,104 @@ export async function boot(assets) {
     }
     return h;
   }
+  function blastAtCpu(x, north) {
+    let b = 0;
+    for (const c of state.craters) {
+      if (c[2] <= 0) continue;
+      const d = Math.hypot(x - c[0], -north - c[1]) / (c[2] * 1.45);
+      if (d < 1.0) {
+        const s = 1 - Math.max(0, Math.min(1, (d - 0.5) / 0.5));
+        b = Math.max(b, s * s * (3 - 2 * s));
+      }
+    }
+    return b;
+  }
+  function setShadows(pr, enabled = true) {
+    if (!pr || !pr.u || !pr.u.uShadowAmt) return;
+    const on = enabled && shadowMap && shadowMap.active;
+    gl.uniform1f(pr.u.uShadowAmt, on ? 1.0 : 0.0);
+    gl.uniform1i(pr.u.uShadowMap, 3);
+    if (on) {
+      gl.uniformMatrix4fv(pr.u.uLightVP, false, shadowMap.lightVP);
+      gl.uniform1f(pr.u.uShadowInvRes, 1.0 / shadowMap.size);
+    }
+  }
+  function triggerDestructionImpact(pX, pY, pN, power = 1.0, opts = {}) {
+    addCrater(pX, -pN, 16 * power, 2.5 * power);
+    if (opts.planeCrash) {
+      vfx.explode(pX, pY, -pN, 2.5 * power);
+      vfx.burn(pX, pY, -pN, 32);
+    }
+    for (let i = 0; i < 36; i++) {
+      const ang = i * Math.PI / 18;
+      const spd = (30 + Math.random() * 20) * power;
+      vfx.spawn(2, pX, pY + 0.25, -pN, Math.cos(ang) * spd, 3 + Math.random() * 7, Math.sin(ang) * spd, 0.45 * power, 0.06, 0.75, 3800, -18);
+      vfx.spawn(1, pX, pY + 0.35, -pN, Math.cos(ang) * spd * 0.7, 3 + Math.random() * 4, Math.sin(ang) * spd * 0.7, 2.0 * power, 0.2, 0.35, 3400);
+    }
+    // Chunky flying stone / masonry debris shards
+    for (let i = 0; i < 24; i++) {
+      const ang = Math.random() * 6.2832;
+      const spd = (8 + Math.random() * 22) * power;
+      vfx.spawn(2, pX + (Math.random() - 0.5) * 4, pY + 1.0, -pN + (Math.random() - 0.5) * 4,
+        Math.cos(ang) * spd, 12 + Math.random() * 24 * power, Math.sin(ang) * spd, 0.55 * power, 0.25, 1.1 + Math.random() * 0.8, 1200, -24);
+    }
+    state.shake = Math.min(1.5, 1.1 * power);
+    if (sound && sound.boom) sound.boom(opts.planeCrash ? 22 : 32 * power);
+
+    const rt = roadTraffic;
+    if (rt && rt.vehicles) {
+      const blastRadius = 90 * power;
+      for (const v of rt.vehicles) {
+        const q = rt.place(v);
+        const dx = q.x - pX;
+        const dz = q.z - pN;
+        const dist = Math.hypot(dx, dz);
+        if (dist < blastRadius) {
+          const factor = Math.max(0.3, 1 - dist / blastRadius);
+          const dirX = dist > 0.1 ? dx / dist : (Math.random() - 0.5) * 2;
+          const dirZ = dist > 0.1 ? dz / dist : (Math.random() - 0.5) * 2;
+          const curY = v.blast ? v.blast.y : (roadSurface ? roadSurface(q.x, q.z) : demAt(q.x, q.z) + 0.4);
+          v.blast = {
+            x: q.x, y: curY + 0.5, z: q.z,
+            vx: dirX * (32 + Math.random() * 24) * factor,
+            vy: (24 + Math.random() * 18) * factor + 12,
+            vz: dirZ * (32 + Math.random() * 24) * factor,
+            spin: (Math.random() - 0.5) * 22,
+            rot: 0,
+            life: 6.0
+          };
+          v.free = null;
+          v.wrecked = true;
+          for (let k = 0; k < 12; k++) {
+            const ca = Math.random() * 6.28;
+            const cv_ = 8 + Math.random() * 14;
+            vfx.spawn(2, q.x, curY + 1.2, -q.z, Math.cos(ca) * cv_, 4 + Math.random() * 8, Math.sin(ca) * cv_, 0.3, 0.05, 0.6, 3200, -14);
+          }
+          vfx.spawn(1, q.x, curY + 1.0, -q.z, (Math.random() - 0.5) * 4, 3, (Math.random() - 0.5) * 4, 2.2, 0.4, 0.4, 3600);
+        }
+      }
+    }
+    blastTrains(pX, pN, 60 * power, power);
+    if (typeof pplStand !== "undefined" && pplStand) {
+      for (let i = 0; i < pplStand.length; i += 12) {
+        const px_ = pplStand[i], pz_ = -pplStand[i + 2];
+        const dx = px_ - pX, dz = pz_ - pN;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 50 * power && dist > 0.1) {
+          const push = (50 * power - dist) * 0.45;
+          pplStand[i] += (dx / dist) * push;
+          pplStand[i + 2] -= (dz / dist) * push;
+        }
+      }
+    }
+    state.messages = state.messages || [];
+    state.messages.push({
+      text: opts.planeCrash
+        ? tt("💥 Repülőgép-becsapódás! Kráter & pusztítás!", "💥 Aircraft Impact! Crater & Destruction!")
+        : tt("💥 Hancock Szupererő Robbanás!", "💥 Hancock Super Shockwave Blast!"),
+      t: 2.8, tone: "warn"
+    });
+  }
   function setStreetLights(pr) {
     setCraters(pr);
     if (!pr.u.uSL) return;
@@ -1107,7 +1351,7 @@ export async function boot(assets) {
     const PL = state.photo && state.photo.lights;
     if (PL && PL.length) {
       photoLightArr.fill(0);
-      PL.forEach((p, i) => { photoLightArr[i*3] = p[0]; photoLightArr[i*3+1] = p[1]; photoLightArr[i*3+2] = p[2]; });
+      PL.forEach((p, i) => { photoLightArr[i * 3] = p[0]; photoLightArr[i * 3 + 1] = p[1]; photoLightArr[i * 3 + 2] = p[2]; });
       gl.uniform3fv(pr.u.uSL, photoLightArr);
       gl.uniform1i(pr.u.uSLn, PL.length);
       gl.uniform1f(pr.u.uSLon, state.photo.lightI);
@@ -1141,7 +1385,6 @@ export async function boot(assets) {
   // killed the tab, reloading in a loop (owner, Oct 2026). There, footprints
   // and solids are kept within about 1.6 km of the track; further out (the
   // Szentendre and Fót extracts, mostly) only the box buildings are drawn.
-  const LITE = document.body.classList.contains("touch") || (navigator.deviceMemory || 8) <= 3;
   const nearLine = (() => {
     const CELLN = 400, set = new Set();
     for (let i = 0; i < routeData.track_down.length; i += 8) {
@@ -1150,9 +1393,125 @@ export async function boot(assets) {
     }
     return (x, y) => set.has(Math.floor(x / CELLN) * 100003 + Math.floor(y / CELLN));
   })();
-  state.lite = LITE;
+  ctx.landmarks = ctx.landmarks || [];
+  {
+    const haveKeys = new Set(ctx.landmarks.map(a => a.key));
+    const addLm = (key, name, lat, lon, ang, hu, hv, h) => {
+      if (haveKeys.has(key)) return;
+      const [x, y] = geoToFrame(lat, lon);
+      if (isFinite(x) && isFinite(y) && x > -5000 && x < nearSpanX + 5000 && y > -5000 && y < nearSpanY + 5000) {
+        ctx.landmarks.push({ key, name, x, y, ang, hu, hv, h });
+      }
+    };
+    addLm("neprajzi", "Néprajzi Múzeum", 47.511522, 19.081388, -0.918, 145, 36, 22);
+    addLm("zenehaza", "Magyar Zene Háza", 47.513069, 19.083635, 1.062, 42, 42, 14);
+    addLm("vajdahunyad", "Vajdahunyad vára", 47.515266, 19.082533, 0.0, 75, 76, 44);
+    addLm("mujegpalya", "Városligeti Műjégpálya", 47.514662, 19.079910, -0.803, 64, 24, 22);
+    addLm("olofpalme", "Millennium Háza (Olof Palme Ház)", 47.512188, 19.088060, -0.2557, 34, 18, 18);
+    addLm("jatszoter", "Városligeti Nagyjátszótér", 47.509941, 19.085768, 0.48, 42, 42, 16);
+    addLm("ballon", "Városligeti Ballonkilátó", 47.516804, 19.086501, 0.0, 16, 16, 100);
+    addLm("kiralydomb", "Királydomb", 47.511551, 19.089057, 0.0, 62, 62, 13);
+    addLm("halaszbastya", "Halászbástya", 47.50208, 19.03491, 1.139, 65, 22, 28);
+    addLm("clark_siklo", "Clark Ádám tér és Budavári Sikló", 47.49818, 19.04032, 0.742, 130, 35, 48);
+    addLm("keleti", "Keleti pályaudvar", 47.50043, 19.08404, -0.0022, 91, 24, 32);
+    addLm("oktogon", "Oktogon", 47.50526, 19.06338, Math.atan2(0.694, 0.72), 48, 48, 26);
+    addLm("westend", "WestEnd City Center", 47.51342, 19.05928, 0.704, 185, 58, 25);
+  }
+  const lmBoxes = [];
+  for (const a of ctx.landmarks) {
+    if (a.key === "hosok") {
+      const ca = Math.cos(a.ang), sa = Math.sin(a.ang);
+      lmBoxes.push((x, y) => {
+        const dx = x - a.x, dy = y - a.y;
+        const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
+        if (Math.abs(u) < 62 && Math.abs(v) < 55) return true;
+        if (u > -64 && u < 76 && v > -232 && v < -112) return true; // Szépművészeti Múzeum
+        if (u > -42 && u < 32 && v > 80 && v < 194) return true;   // Műcsarnok
+        return false;
+      });
+    } else if (a.key === "neprajzi") {
+      const ca = Math.cos(a.ang), sa = Math.sin(a.ang);
+      lmBoxes.push((x, y) => {
+        const dx = x - a.x, dy = y - a.y;
+        const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
+        return Math.abs(u) < 152 && Math.abs(v) < 40;
+      });
+    } else if (a.key === "zenehaza") {
+      lmBoxes.push((x, y) => Math.hypot(x - a.x, y - a.y) < 46);
+    } else if (a.key === "vajdahunyad") {
+      lmBoxes.push((x, y) => x > a.x - 72 && x < a.x + 82 && y > a.y - 82 && y < a.y + 86);
+    } else if (a.key === "mujegpalya") {
+      const ca = Math.cos(a.ang), sa = Math.sin(a.ang);
+      lmBoxes.push((x, y) => {
+        const dx = x - a.x, dy = y - a.y;
+        return Math.abs(dx * ca + dy * sa) < 66 && Math.abs(-dx * sa + dy * ca) < 26;
+      });
+    } else if (a.key === "olofpalme") {
+      const ca = Math.cos(a.ang), sa = Math.sin(a.ang);
+      lmBoxes.push((x, y) => {
+        const dx = x - a.x, dy = y - a.y;
+        return Math.abs(dx * ca + dy * sa) < 38 && Math.abs(-dx * sa + dy * ca) < 22;
+      });
+    } else if (a.key === "jatszoter") {
+      lmBoxes.push((x, y) => Math.hypot(x - a.x, y - a.y) < 46);
+    } else if (a.key === "roundhouse") {
+      lmBoxes.push((x, y) => Math.hypot(x - a.x, y - a.y) < 56);
+    } else if (a.key === "gellert") {
+      // Clear generic boxes & tall trees across the Citadella ridge (-285..+25 m along -0.35 rad)
+      const cR = Math.cos(-0.35), sR = Math.sin(-0.35);
+      lmBoxes.push((x, y) => {
+        const dx = x - a.x, dy = y - a.y;
+        const u = dx * cR + dy * sR, v = -dx * sR + dy * cR;
+        return u > -310 && u < 35 && Math.abs(v) < 42;
+      });
+    } else if (a.key === "halaszbastya") {
+      lmBoxes.push((x, y) => Math.hypot(x - a.x, y - a.y) < 38);
+    } else if (isLine70Frame && a.key === "keleti") {
+      // Exclude ONLY the central hall footprint over platforms so North/South wings remain intact
+      lmBoxes.push((x, y) => x > 23265 && x < 23456 && y > 4860 && y < 4911);
+    } else if (isLine70Frame && a.key === "oktogon") {
+      lmBoxes.push((x, y) => Math.hypot(x - 21816.6, y - 5422.5) < 26);
+    }
+  }
+  if (isLine70Frame) {
+    // Phase 4 Belváros Hero Zones + Blaha (exclude ONLY Corvin Palace on West block; keep Europeum pKit on East block)
+    lmBoxes.push((x, y) => x > 22216 && x < 22286 && y > 4328 && y < 4421);
+    // astoria: Hotel Astoria SE corner block
+    lmBoxes.push((x, y) => x > 21580 && x < 21686 && y > 4145 && y < 4225);
+    // deak_erzsebet: Erzsébet tér / Óriáskerék / Akvárium
+    lmBoxes.push((x, y) => x > 20935 && x < 21145 && y > 4590 && y < 4690);
+    // zsinagoga: Dohány utcai Zsinagóga & Heroes' Temple
+    lmBoxes.push((x, y) => x > 21560 && x < 21655 && y > 4345 && y < 4458);
+    // madach: Madách-házak twin red-brick gateway blocks
+    lmBoxes.push((x, y) => x > 21295 && x < 21395 && y > 4535 && y < 4635);
+  }
+  const onLandmarkFootprint = (x, y) => lmBoxes.some(fn => fn(x, y));
+
+  // Inner-Budapest historic & commercial facade cleanup: fix misclassified panel blocks (cls 7 / fam >= 14)
+  // around Oktogon & Belváros into warm Historicist Pest tenements (cls 9, fam 1 -> kind 2, fam 0),
+  // and style Europeum mall cleanly as a glass-and-stone department store (cls 10 -> kind 6).
+  const fixHistoricPoly = (p) => {
+    if (!isLine70Frame) return p;
+    const dxO = p.cx - 21816.6, dyO = p.cy - 5422.5;
+    const inInnerBP = p.cx > 20500 && p.cx < 23900 && p.cy > 3500 && p.cy < 6500;
+    const isOktogon = Math.hypot(dxO, dyO) < 120;
+    const oktCol = (dxO * dyO < 0) ? [0.89, 0.84, 0.75] : [0.88, 0.79, 0.72];
+    if (inInnerBP && (p.cls === 7 || p.fam === 14 || (isOktogon && p.fam >= 14))) {
+      p.cls = 9; p.fam = 1;
+      if (isOktogon) p.wallCol = oktCol;
+    } else if (isOktogon && !p.wallCol) {
+      p.wallCol = oktCol;
+    }
+    if (Math.abs(p.cx - 22322.5) < 38 && Math.abs(p.cy - 4384.0) < 30) {
+      p.cls = 10; p.fam = 0; p.h = 22.5;
+      p.wallCol = [0.87, 0.86, 0.83];
+    }
+    return p;
+  };
+
   let polyList = (ctx.polys && ctx.polys.data)
     ? unpackPolyBuildings(ctx.polys.data, ctx.polys.count, ctx.polys.colours) : [];
+  polyList = polyList.filter(B => !onLandmarkFootprint(B.cx, B.cy)).map(fixHistoricPoly);
   if (LITE) polyList = polyList.filter(B => nearLine(B.cx, B.cy));
 
 
@@ -1165,7 +1524,7 @@ export async function boot(assets) {
     return Math.abs(dx * ca + dy * sa) < a.hu + 30 && Math.abs(-dx * sa + dy * ca) < 14;
   });
   setLandmarkWater((x, n) => coverAt(x, n) === 9);
-  const lmMesh = colouredVao(buildLandmarks(ctx.landmarks, demAt,
+  const lmData = buildLandmarks(ctx.landmarks, demAt,
     (north) => ((world.water && world.water.a) || 104) + ((world.water && world.water.b) || 0) * north,
     (x, y) => {            // rail height of the player's line near a point, or null
       let best = 3600, h = null;
@@ -1174,11 +1533,54 @@ export async function boot(assets) {
         if (d < best) { best = d; h = q[2]; }
       }
       return h;
-    }));
+    });
+  const lmMesh = colouredVao(lmData);
+  const hasBudapest = isFinite(demAt(deakX, deakY));
+  const hz4Data = isLine70Frame && hasBudapest
+    ? buildHeroZonesP4(demAt)
+    : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0, trees: [] };
+  const hz4Mesh = colouredVao(hz4Data);
+  const metroUnderMesh = colouredVao(
+    hasBudapest ? buildMetroUnderground(assets.world.near, demAt) : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0 }
+  );
+  const metroSurfMesh = colouredVao(
+    hasBudapest ? buildMetroSurfacePortals(assets.world.near, demAt) : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0 }
+  );
+  const hzShrubs = (() => {
+    const pts = [];
+    for (const t of (lmData.trees || [])) pts.push([t[0], t[1], t[2], t[3], t[4], t[5]]);
+    for (const t of (hz4Data.trees || [])) pts.push([t[0], t[1], t[2], t[3], t[4], t[5]]);
+    if (isLine70Frame && hasBudapest) {
+      const pushShrub = (x, y, h = 1.7, w = 2.1) => {
+        const g = demAt(x, y);
+        if (isFinite(g)) pts.push([x, g, y, 10, h, w]);
+      };
+      for (const [bx, by] of [[22246, 4433], [22274, 4434], [22306, 4433], [22334, 4432], [22286, 4456], [22322, 4466]]) {
+        pushShrub(bx - 2.6, by, 1.5, 2.0); pushShrub(bx + 2.6, by, 1.6, 2.1);
+      }
+      for (let i = -3; i <= 3; i++) {
+        pushShrub(20963 + i * 11, 4603, 1.8, 2.3);
+        pushShrub(20963 + i * 11, 4667, 1.7, 2.2);
+      }
+      for (const [sx, sy] of [[21778, 5462], [21856, 5462], [21778, 5384], [21856, 5384], [22920, 5720], [22938, 5735], [22905, 5745]]) {
+        pushShrub(sx, sy, 1.8, 2.2);
+      }
+    }
+    if (!pts.length) return null;
+    const out = new Float32Array(pts.length * 8);
+    pts.forEach(([x, g, y, sp, h, w], n) => {
+      const o = n * 8;
+      out[o] = x; out[o + 1] = g; out[o + 2] = -y; out[o + 3] = sp;
+      out[o + 4] = h; out[o + 5] = w;
+      out[o + 6] = (n * 0.6180339) % 1;
+    });
+    return out;
+  })();
+  const hzTr = hzShrubs ? treeVao(hzShrubs) : null;
   // every other track: throats, yards, loops and sidings
   const railYAt = (m) => ptAt(routeData.track_down,
     Math.max(routeData.track_down[0][3],
-             Math.min(routeData.track_down[routeData.track_down.length-1][3], m)))[2];
+      Math.min(routeData.track_down[routeData.track_down.length - 1][3], m)))[2];
   await step(tt("vonatforgalom", "train traffic"), 0.84);
   // ---- single track (line 2): the sections and the loops between them come
   // from the yard-track layer (traffic.js trackLayout); trainSide is how far
@@ -1319,7 +1721,7 @@ export async function boot(assets) {
     const alone = (wi, p) => {
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
         for (const [wj, qx, qy] of grid.get(
-              key(p[0] + dx * CELL, p[1] + dy * CELL)) || []) {
+          key(p[0] + dx * CELL, p[1] + dy * CELL)) || []) {
           if (wj === wi) continue;
           if ((qx - p[0]) ** 2 + (qy - p[1]) ** 2 < 9) return false;
         }
@@ -1331,13 +1733,15 @@ export async function boot(assets) {
       const w = railWays[wi];
       if (w.cls !== 0 || w.pts.length < 2) continue;
       for (const [p, inward] of [[w.pts[0], w.pts[1]],
-                                 [w.pts[w.pts.length-1], w.pts[w.pts.length-2]]]) {
+      [w.pts[w.pts.length - 1], w.pts[w.pts.length - 2]]]) {
         if (p[2] > m0 + 60 || p[3] > 60) continue;
         if (!alone(wi, p)) continue;
         const dx = inward[0] - p[0], dy = inward[1] - p[1];
         const L = Math.hypot(dx, dy) || 1;
-        out.push({ x: p[0], z: p[1], fx: dx / L, fy: dy / L,
-                   y: ptAt(routeData.track_down, Math.max(m0, p[2]))[2] });
+        out.push({
+          x: p[0], z: p[1], fx: dx / L, fy: dy / L,
+          y: ptAt(routeData.track_down, Math.max(m0, p[2]))[2]
+        });
       }
     }
     return out;
@@ -1421,8 +1825,10 @@ export async function boot(assets) {
     }
     if (!isFinite(vLo)) { vLo = -6; vHi = 6; }
     shedIdx.add(i);
-    sheds.push({ c, fx, fy, nx, ny, u0, u1, vLo, vHi,
-                 railY: c[2], eave: demAt(B.cx, B.cy) - 0.8 + B.h });
+    sheds.push({
+      c, fx, fy, nx, ny, u0, u1, vLo, vHi,
+      railY: c[2], eave: demAt(B.cx, B.cy) - 0.8 + B.h
+    });
   });
 
   const shedMesh = colouredVao(buildTrainsheds(sheds));
@@ -1466,6 +1872,38 @@ export async function boot(assets) {
   });
   solidPolys(polyList, "base", shedIdx);
   solidParts(ctx.parts, "base");
+  // Register Néprajzi Múzeum walkable curved roof garden + 1956 memorial podium + Citadella & Budavár colliders
+  for (const a of ctx.landmarks || []) {
+    if (a.key === "gellert") {
+      const g = demAt(a.x, a.y);
+      if (isFinite(g)) {
+        const ca = Math.cos(-0.35), sa = Math.sin(-0.35);
+        solids.addBox(a.x - 140 * ca, a.y - 140 * sa, 140, 26, -0.35, g - 2, g + 16, "base");
+        solids.addBox(a.x, a.y, 14, 14, -0.35, g - 2, g + 42, "base");
+      }
+      continue;
+    }
+    if (a.key === "budavar") {
+      const g = demAt(a.x, a.y);
+      if (isFinite(g)) solids.addCircle(a.x, a.y, 20, g - 2, g + 58, "base");
+      continue;
+    }
+    if (a.key !== "neprajzi") continue;
+    const ca = Math.cos(a.ang), sa = Math.sin(a.ang);
+    const g0 = demAt(a.x, a.y);
+    if (!isFinite(g0)) continue;
+    const HW = 27.0, U0 = 18.0, U1 = 140.0, STEPS = 76;
+    const topH = (f) => 0.22 + 21.8 * Math.pow(f, 1.82);
+    const pt = (u, v) => [a.x + u * ca - v * sa, a.y + u * sa + v * ca];
+    for (const sgn of [-1, 1]) {
+      for (let i = 0; i < STEPS; i++) {
+        const f0 = i / STEPS, f1 = (i + 1) / STEPS;
+        const u0 = sgn * (U0 + (U1 - U0) * f0), u1 = sgn * (U0 + (U1 - U0) * f1);
+        const hMid = g0 + 0.5 * (topH(f0) + topH(f1));
+        solids.addPoly([pt(u0, -HW), pt(u1, -HW), pt(u1, HW), pt(u0, HW)], g0 - 2, hMid, "base");
+      }
+    }
+  }
   for (const q of structList) {
     const g = demAt(q.x, q.y);
     if (isFinite(g) && q.h > 3) solids.addCircle(q.x, q.y, Math.max(1.2, q.r), g - 1, g + q.h, "base");
@@ -1485,8 +1923,10 @@ export async function boot(assets) {
       const hw = (w.lanes ? Math.max(6, w.lanes * 3.25) : [11, 8.5, 7.5, 6.5, 5.5, 3.6, 3.2][w.cls] || 6) * 0.5 + 0.8;
       for (let k = 1; k < w.pts.length; k++) {
         const a = w.pts[k - 1], b = w.pts[k];
-        const i0 = Math.floor(Math.min(a[0], b[0]) / 60), i1 = Math.floor(Math.max(a[0], b[0]) / 60);
-        const j0 = Math.floor(Math.min(a[1], b[1]) / 60), j1 = Math.floor(Math.max(a[1], b[1]) / 60);
+        const i0 = Math.floor((Math.min(a[0], b[0]) - hw - 4) / 60);
+        const i1 = Math.floor((Math.max(a[0], b[0]) + hw + 4) / 60);
+        const j0 = Math.floor((Math.min(a[1], b[1]) - hw - 4) / 60);
+        const j1 = Math.floor((Math.max(a[1], b[1]) + hw + 4) / 60);
         for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
           const key = i + "," + j;
           if (!driveGrid.has(key)) driveGrid.set(key, []);
@@ -1497,15 +1937,20 @@ export async function boot(assets) {
   };
   const removeDriveWays = (ways) => {
     const gone = new Set(ways);
-    for (const w of ways) for (let k = 1; k < w.pts.length; k++) {
-      const a = w.pts[k - 1], b = w.pts[k];
-      const i0 = Math.floor(Math.min(a[0], b[0]) / 60), i1 = Math.floor(Math.max(a[0], b[0]) / 60);
-      const j0 = Math.floor(Math.min(a[1], b[1]) / 60), j1 = Math.floor(Math.max(a[1], b[1]) / 60);
-      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-        const key = i + "," + j, L = driveGrid.get(key);
-        if (!L) continue;
-        const keep = L.filter(e => !gone.has(e[0]));
-        if (keep.length) driveGrid.set(key, keep); else driveGrid.delete(key);
+    for (const w of ways) {
+      const hw = (w.lanes ? Math.max(6, w.lanes * 3.25) : [11, 8.5, 7.5, 6.5, 5.5, 3.6, 3.2][w.cls] || 6) * 0.5 + 0.8;
+      for (let k = 1; k < w.pts.length; k++) {
+        const a = w.pts[k - 1], b = w.pts[k];
+        const i0 = Math.floor((Math.min(a[0], b[0]) - hw - 4) / 60);
+        const i1 = Math.floor((Math.max(a[0], b[0]) + hw + 4) / 60);
+        const j0 = Math.floor((Math.min(a[1], b[1]) - hw - 4) / 60);
+        const j1 = Math.floor((Math.max(a[1], b[1]) + hw + 4) / 60);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const key = i + "," + j, L = driveGrid.get(key);
+          if (!L) continue;
+          const keep = L.filter(e => !gone.has(e[0]));
+          if (keep.length) driveGrid.set(key, keep); else driveGrid.delete(key);
+        }
       }
     }
   };
@@ -1530,7 +1975,7 @@ export async function boot(assets) {
   window.__onRoadCarriageway = onRoadCarriageway;
   addDriveWays(roadWays);
 
-  let city = null;
+  let city = null, roadRepop = 0;
   const placeNames = new Set((routeData.places || []).map(p => p.name));
   const ctxRoadIds = new Set((ctx.roads && ctx.roads.ids) || []);
   try {
@@ -1541,21 +1986,32 @@ export async function boot(assets) {
       city = new CityTiles(cityIndex, assets.world.near, (T) => {
         const { body, tx, kx, ky } = T;
         const out = {};
-        const polys = body.polys.count ? unpackPolyBuildings(body.polys.data, body.polys.count, body.polys.colours) : [];
-        for (const p of polys) {
+        const rawPolys = body.polys.count ? unpackPolyBuildings(body.polys.data, body.polys.count, body.polys.colours) : [];
+        const polys = [];
+        for (const p of rawPolys) {
           [p.cx, p.cy] = tx(p.cx, p.cy);
+          if (onLandmarkFootprint(p.cx, p.cy)) continue;
           p.pts = p.pts.map(q => tx(q[0], q[1]));
+          fixHistoricPoly(p);
+          polys.push(p);
         }
         if (polys.length) out.polys = colouredVao(buildPolyBuildings(polys, demAt, null));
         out.owner = T.t.file;
         solidPolys(polys, out.owner, null);
         if (body.parts && body.parts.length) {
-          const parts = body.parts.map(p => {
+          const parts = [];
+          for (const p of body.parts) {
             const [x, y] = tx(p.x, p.y);
-            return { ...p, x, y, p: p.p.map((v, i) => v * (i % 2 ? ky : kx)) };
-          });
-          out.parts = colouredVao(buildParts(parts, demAt));
-          solidParts(parts, out.owner);
+            // Replace solid central Keleti shed & west facade OSM blocks with hollow glass-and-iron trainshed
+            if (isLine70Frame && x > 23266 && x < 23455 && y > 4861 && y < 4910 && (p.h || 0) > 25) continue;
+            // Remove generic solid blocks overlapping Gellért Citadella fortress peak
+            if (isLine70Frame && Math.hypot(x - 20580, y - 3380) < 120 && (p.h || 0) < 20) continue;
+            parts.push({ ...p, x, y, p: p.p.map((v, i) => v * (i % 2 ? ky : kx)) });
+          }
+          if (parts.length) {
+            out.parts = colouredVao(buildParts(parts, demAt));
+            solidParts(parts, out.owner);
+          }
         }
         if (body.roads.count) {
           const ways = unpackRoads(body.roads.data, body.roads.count, true);
@@ -1566,23 +2022,45 @@ export async function boot(assets) {
             keep.push(w);
           });
           if (keep.length) {
-            out.roads = colouredVao(buildRoads(keep, widths, demAt, waterAt, railDistAt));
+            const rMesh = buildRoads(keep, widths, demAt, waterAt, railDistAt);
+            out.roads = colouredVao(rMesh);
             out.ways = keep;
-            if (roadTraffic && roadTraffic.addWays) roadTraffic.addWays(keep, T.t.file);
+            if (rMesh.lamps && rMesh.lamps.length) {
+              out.lamps = rMesh.lamps;
+              for (let li = 0; li < rMesh.lamps.length; li++) {
+                const l = rMesh.lamps[li];
+                const lk = Math.floor(l[0] / LAMP_CELL) + "," + Math.floor(l[2] / LAMP_CELL);
+                let la = lampGrid.get(lk); if (!la) lampGrid.set(lk, la = []);
+                la.push(l);
+              }
+              state.lampCam = null; state.slCam = null;
+            }
+            if (roadTraffic && roadTraffic.addWays) { roadTraffic.addWays(keep, T.t.file); roadRepop = 0; }
             addDriveWays(keep);
           }
         }
         // the extras (bake_cityx.py): rails, trams, pipelines, solar farms;
         // industrial structures and pylons; and names for the labels
         if (body.x) {
-          const ex = buildCityExtras(body.x, tx, demAt, waterAt, railDistAt, onModelBridge);
+          const ex = buildCityExtras(body.x, tx, demAt, waterAt, railDistAt, onModelBridge, onRoadCarriageway);
           if (ex.count) out.x = colouredVao(ex);
           if (body.x.structs && body.x.structs.length) {
-            const list = body.x.structs.map(([sx, sy, h, r, cls]) => { const [x, y] = tx(sx, sy); return { x, y, h, r, cls }; });
-            out.st = colouredVao(buildStructures(list, demAt));
-            for (const q of list) {
-              const g = demAt(q.x, q.y);
-              if (isFinite(g) && q.h > 3) solids.addCircle(q.x, q.y, Math.max(1.2, q.r), g - 1, g + q.h, out.owner || T.t.file);
+            const list = [];
+            for (const [sx, sy, h, r, cls] of body.x.structs) {
+              const [x, y] = tx(sx, sy);
+              if (onLandmarkFootprint(x, y)) continue;
+              if (coverAt(x, y) === 9 || coverAt(x, y) === 13) continue;
+              if (isFinite(ligetMinX) && x > ligetMinX && x < ligetMaxX && y > ligetMinY && y < ligetMaxY) continue;
+              // Filter out false tall comm masts / chimneys tagged inside historic core & Castle/Gellért hills
+              if (isLine70Frame && (cls === 4 || cls === 0) && x > 19400 && x < 21600 && y > 2650 && y < 6500 && h > 15) continue;
+              list.push({ x, y, h, r, cls });
+            }
+            if (list.length) {
+              out.st = colouredVao(buildStructures(list, demAt));
+              for (const q of list) {
+                const g = demAt(q.x, q.y);
+                if (isFinite(g) && q.h > 3) solids.addCircle(q.x, q.y, Math.max(1.2, q.r), g - 1, g + q.h, out.owner || T.t.file);
+              }
             }
           }
           for (const [name, kind, lx, ly, rank] of body.x.labels || []) {
@@ -1592,43 +2070,185 @@ export async function boot(assets) {
             routeData.places.push({ name, kind, rank: rank || 2, xy: [x, y], h: demAt(x, y) });
           }
         }
-        // the city's own trees and park planting (BP Fatár, bake_trees.py)
-        if (body.tr && body.tr.length) {
-          const tr = body.tr, inst = new Float32Array(tr.length / 3 * 8);
-          let n = 0;
+        // the city's own trees and park planting (BP Fatár, bake_trees.py),
+        // supplemented in un-inventoried city parks (e.g. Városliget) wherever
+        // cover_near class 13 (park turf) has no BP Fatár trees within 24 m.
+        const weC = Math.cos(0.704), weS = Math.sin(0.704);
+        const inPavedPlaza = (x, y) => {
+          if (!isLine70Frame) return false;
+          if ((x >= 23000 && x <= 23295 && y >= 4795 && y <= 4945) ||
+            (x >= 23265 && x <= 23880 && y >= 4835 && y <= 4965) ||
+            (x >= 22205 && x <= 22368 && y >= 4322 && y <= 4520) ||
+            Math.hypot(x - 21817, y - 5423) < 75 ||
+            (x >= 21100 && x <= 21580 && y >= 5990 && y <= 6450) ||
+            (x > 21580 && x <= 21680 && y >= 5990 && y <= 6450 && coverAt(x, y) === 13)) return true;
+          const weDx = x - 21509, weDy = y - 6330;
+          const weU = weDx * weC + weDy * weS;
+          const weV = -weDx * weS + weDy * weC;
+          return weU >= -250 && weU <= 190 && weV >= -95 && weV <= 42;
+        };
+        {
+          const cadGrid = new Map();
+          const addCad = (x, y) => {
+            const k = Math.floor(x / 24) * 100003 + Math.floor(y / 24);
+            let a = cadGrid.get(k); if (!a) cadGrid.set(k, a = []);
+            a.push([x, y]);
+          };
+          const hasCadNear = (x, y) => {
+            const gx = Math.floor(x / 24), gy = Math.floor(y / 24);
+            for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+              const a = cadGrid.get((gx + dx) * 100003 + (gy + dy));
+              if (!a) continue;
+              for (let k = 0; k < a.length; k++) {
+                const q = a[k];
+                if ((q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y) < 16 * 16) return true;
+              }
+            }
+            return false;
+          };
+          const keepTrees = [];
+          const tr = body.tr || [];
           for (let i = 0; i < tr.length; i += 3) {
             const [x, y] = tx(tr[i] / 2, tr[i + 1] / 2);
-            if (onRoadCarriageway(x, y, 1.2) || trackDist(x, y) < 3.5) continue;   // (nor on the running line)
+            if (inPavedPlaza(x, y)) continue;
+            const code = tr[i + 2], sp = code & 31, wide = ((code >> 11) & 63) / 2;
+            const margin = sp === 16 ? Math.max(4.5, wide * 0.6 + 2.5) : 1.8;
+            if (onRoadCarriageway(x, y, margin) || trackDist(x, y) < 3.5) continue;
+            if (sp === 16 && (onRoadCarriageway(x + 2.5, y, 0.5) || onRoadCarriageway(x - 2.5, y, 0.5)
+              || onRoadCarriageway(x, y + 2.5, 0.5) || onRoadCarriageway(x, y - 2.5, 0.5))) continue;
             const g = demAt(x, y);
             if (!isFinite(g)) continue;
-            const code = tr[i + 2], o = n * 8;
-            inst[o] = x; inst[o + 1] = g; inst[o + 2] = -y; inst[o + 3] = code & 31;
-            inst[o + 4] = ((code >> 5) & 63) / 2; inst[o + 5] = ((code >> 11) & 63) / 2;
-            inst[o + 6] = (Math.sin(x * 3.17 + y * 7.91) * 43758.5453) % 1 * 0.5 + 0.5;
-            n++;
+            addCad(x, y);
+            keepTrees.push([x, g, y, sp, ((code >> 5) & 63) / 2, wide]);
           }
-          if (n) out.tr = treeVao(inst.subarray(0, n * 8));
+          // Supplement unmapped park lawns (cover === 13) with groves and avenues
+          const PARK_SPECIES = [1, 2, 3, 4, 5, 7];
+          const hash01 = (a, b) => {
+            const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+            return v - Math.floor(v);
+          };
+          for (let lx = 7; lx < 1000; lx += 14) {
+            for (let ly = 7; ly < 1000; ly += 14) {
+              const jx = (hash01(lx, ly) - 0.5) * 9.5;
+              const jy = (hash01(ly + 17, lx + 31) - 0.5) * 9.5;
+              const [x, y] = tx(lx + jx, ly + jy);
+              if (inPavedPlaza(x, y)) continue;
+              if (coverAt(x, y) !== 13) continue;
+              if (hasCadNear(x, y)) continue;
+              if (onRoadCarriageway(x, y, 1.2) || trackDist(x, y) < 4.0) continue;
+              if (onLandmarkFootprint(x, y) || coverAt(x, y) === 9) continue;
+              if (isFinite(kHillX) && Math.hypot(x - kHillX, y - kHillY) < 28) continue;
+              if (isFinite(mHillX) && Math.hypot(x - mHillX, y - mHillY) < 22) continue;
+              if (Math.sin(x * 0.031 + 0.7) * Math.cos(y * 0.029 - 0.4) > 0.48) continue;
+              const g = demAt(x, y);
+              if (!isFinite(g) || solids.topAt(x, y) > g + 0.5) continue;
+              const h0 = hash01(x * 0.37, y * 0.71);
+              const h1 = hash01(y * 0.53, x * 0.19);
+              const sp = PARK_SPECIES[(h0 * PARK_SPECIES.length) | 0];
+              const h = 11.0 + h1 * 10.0;
+              const wide = 6.0 + hash01(h, x + y) * 7.0;
+              keepTrees.push([x, g, y, sp, h, wide]);
+              if (sp !== 10 && sp !== 11 && h >= 5.0) {
+                solids.addCircle(x, y, Math.min(0.45, Math.max(0.24, wide * 0.045)), g - 1, g + 4.5, out.owner || T.t.file);
+              }
+            }
+          }
+          if (keepTrees.length) {
+            const inst = new Float32Array(keepTrees.length * 8);
+            for (let n = 0; n < keepTrees.length; n++) {
+              const [x, g, y, sp, h, wide] = keepTrees[n], o = n * 8;
+              inst[o] = x; inst[o + 1] = g; inst[o + 2] = -y; inst[o + 3] = sp;
+              inst[o + 4] = h; inst[o + 5] = wide;
+              inst[o + 6] = (Math.sin(x * 3.17 + y * 7.91) * 43758.5453) % 1 * 0.5 + 0.5;
+            }
+            out.tr = treeVao(inst);
+          }
         }
         if (body.pk && body.pk.length) {
           const list = [];
           for (let i = 0; i < body.pk.length; i += 3) {
             const [x, y] = tx(body.pk[i] / 2, body.pk[i + 1] / 2);
-            if (onRoadCarriageway(x, y, 0.8)) continue;
+            if (onRoadCarriageway(x, y, 2.5)) continue;
+            if (onLandmarkFootprint(x, y) || inPavedPlaza(x, y)) continue;
+            const gy = demAt(x, y);
+            if (solids.topAt(x, y) > gy + 0.5) continue;
+            let dup = false;
+            for (let k = 0; k < list.length; k++) {
+              const dx = list[k][0] - x, dy = list[k][1] - y;
+              if (dx * dx + dy * dy < 3.2 * 3.2) { dup = true; break; }
+            }
+            if (dup) continue;
             list.push([x, y, body.pk[i + 2]]);
           }
           const m = buildParkThings(list, demAt);
           if (m.count) out.pk = colouredVao(m);
+        }
+        if (body.parks && body.parks.length) {
+          const V = new FBuf(), C = new FBuf(), N = new FBuf();
+          const triNearHill = (p0, p1, p2) => sculptedHills.some(([hx, hy, , R]) => {
+            const x0 = Math.min(p0[0], p1[0], p2[0]), x1 = Math.max(p0[0], p1[0], p2[0]);
+            const y0 = Math.min(p0[1], p1[1], p2[1]), y1 = Math.max(p0[1], p1[1], p2[1]);
+            const cx_ = Math.max(x0, Math.min(hx, x1)), cy_ = Math.max(y0, Math.min(hy, y1));
+            return Math.hypot(hx - cx_, hy - cy_) < R + 40;
+          });
+          const emitParkTri = (p0, p1, p2, depth) => {
+            const cx = (p0[0] + p1[0] + p2[0]) / 3, cy = (p0[1] + p1[1] + p2[1]) / 3;
+            if (coverAt(cx, cy) === 9) return;
+            if (inPavedPlaza(p0[0], p0[1]) && inPavedPlaza(p1[0], p1[1]) && inPavedPlaza(p2[0], p2[1])) return;
+            const l01 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+            const l12 = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+            const l20 = Math.hypot(p0[0] - p2[0], p0[1] - p2[1]);
+            const maxDepth = triNearHill(p0, p1, p2) ? 5 : 3;
+            if (depth < maxDepth && Math.max(l01, l12, l20) > 14) {
+              const m01 = [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5];
+              const m12 = [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5];
+              const m20 = [(p2[0] + p0[0]) * 0.5, (p2[1] + p0[1]) * 0.5];
+              emitParkTri(p0, m01, m20, depth + 1);
+              emitParkTri(m01, p1, m12, depth + 1);
+              emitParkTri(m20, m12, p2, depth + 1);
+              emitParkTri(m01, m12, m20, depth + 1);
+              return;
+            }
+            if (inPavedPlaza(cx, cy)) return;
+            const g0 = demAt(p0[0], p0[1]), g1 = demAt(p1[0], p1[1]), g2 = demAt(p2[0], p2[1]);
+            if (!isFinite(g0) || !isFinite(g1) || !isFinite(g2)) return;
+            const c0 = 0.94 + (((Math.floor(cx * 0.13) + Math.floor(cy * 0.31)) & 7) * 0.015);
+            const r = 0.29 * c0, gCol = 0.43 * c0, b = 0.22 * c0;
+            V.push(p0[0], g0 + 0.03, -p0[1]); C.push(r, gCol, b); N.push(0, 1, 0);
+            V.push(p1[0], g1 + 0.03, -p1[1]); C.push(r, gCol, b); N.push(0, 1, 0);
+            V.push(p2[0], g2 + 0.03, -p2[1]); C.push(r, gCol, b); N.push(0, 1, 0);
+          };
+          for (let i = 0; i < body.parks.length; i++) {
+            const tri = body.parks[i];
+            emitParkTri(tx(tri[0], tri[1]), tx(tri[2], tri[3]), tx(tri[4], tri[5]), 0);
+          }
+          if (V.length) out.parks = colouredVao({ verts: V.arr(), cols: C.arr(), nrms: N.arr(), count: V.length / 3 });
         }
         if (body.portals && body.portals.length) {
           const ps = body.portals.map(a => { const [x, y] = tx(a.x, a.y); return { ...a, x, y }; });
           out.lm = colouredVao(buildLandmarks(ps, demAt, waterAt, null));
         }
         return out;
-      }, (m) => { freeVao(m.polys); freeVao(m.parts); freeVao(m.roads); freeVao(m.lm); freeVao(m.x); freeVao(m.st); freeVao(m.tr); freeVao(m.pk);
-                  // the tile's roads leave the traffic and the car's grid too
-                  // (they piled up for as long as you flew about)
-                  if (m.ways) { if (roadTraffic && roadTraffic.removeOwner) roadTraffic.removeOwner(m.owner); removeDriveWays(m.ways); }
-                  if (m.owner) solids.removeOwner(m.owner); });
+      }, (m) => {
+        freeVao(m.polys); freeVao(m.parts); freeVao(m.roads); freeVao(m.lm); freeVao(m.x); freeVao(m.st); freeVao(m.tr); freeVao(m.pk); freeVao(m.parks);
+        // the tile's roads leave the traffic and the car's grid too
+        // (they piled up for as long as you flew about)
+        if (m.ways) { if (roadTraffic && roadTraffic.removeOwner) roadTraffic.removeOwner(m.owner); removeDriveWays(m.ways); }
+        if (m.lamps) {
+          const gone = new Set(m.lamps);
+          for (let li = 0; li < m.lamps.length; li++) {
+            const l = m.lamps[li];
+            const lk = Math.floor(l[0] / LAMP_CELL) + "," + Math.floor(l[2] / LAMP_CELL);
+            const la = lampGrid.get(lk);
+            if (la) {
+              const rem = la.filter(x => !gone.has(x));
+              if (rem.length) lampGrid.set(lk, rem); else lampGrid.delete(lk);
+            }
+          }
+          state.lampCam = null; state.slCam = null;
+        }
+        if (m.owner) solids.removeOwner(m.owner);
+      });
       if (state.cityR) city.R = state.cityR;
       window.__setCityR = (r) => { city.R = r; };
     }
@@ -1653,7 +2273,7 @@ export async function boot(assets) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, texCover.tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, texCover.w, texCover.h, 0, gl.RGBA, gl.UNSIGNED_BYTE,
-                    new Uint8Array(texCover.data.buffer));
+        new Uint8Array(texCover.data.buffer));
       for (const st of kisvasut.stops) {
         const p = kisvasut.at(st.s);
         routeData.places.push({ name: `${st.name} (kisvasút)`, kind: "landmark", rank: 2, xy: [p.x, p.n], h: p.y });
@@ -1698,7 +2318,7 @@ export async function boot(assets) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texCover.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, texCover.w, texCover.h, 0, gl.RGBA, gl.UNSIGNED_BYTE,
-                  new Uint8Array(texCover.data.buffer));
+      new Uint8Array(texCover.data.buffer));
   } catch (e) { console.warn("urban plazas cover unavailable", e); }
 
   // Budapest's trams (trams.js): 1, 2, 3, 4, 6, 56, 61 on their OSM routes
@@ -1708,7 +2328,7 @@ export async function boot(assets) {
   const walkDyn = dynamicVao();               // people walking near the camera
   try {
     const td = await fetch(`${window.DATA_BASE || "data/"}trams.json`).then(r => r.ok ? r.json() : null);
-    if (td) trams = new Trams(td, assets.world.near, demAt, (n) => wA + wB * n, (x, n) => coverAt(x, n) === 9);
+    if (td) trams = new Trams(td, assets.world.near, demAt, (n) => wA + wB * n, (x, n) => coverAt(x, n) === 9, railDistAt);
   } catch (e) { console.warn("trams unavailable", e); }
   // streams and ditches (streams.js), meshed in 1 km chunks round the camera
   let streams = null;
@@ -1721,7 +2341,7 @@ export async function boot(assets) {
   try {
     const sb = city ? await fetch(`${window.DATA_BASE || "data/"}streetbits.json`).then(r => r.ok ? r.json() : null) : null;
     if (sb) streetBits = new StreetBits(sb, assets.world.near, demAt, (x, n) => onRoadCarriageway(x, n, 0.3),
-                                        (x, n) => { const r = railDistAt(x, n); return r && isFinite(r.d) ? r.d : 1e9; });
+      (x, n) => { const r = railDistAt(x, n); return r && isFinite(r.d) ? r.d : 1e9; });
   } catch (e) { console.warn("street bits unavailable", e); }
   // the line's own extras (bake_linex.py): names along the whole line, the
   // quarries, solar farms and pipelines outside the city
@@ -1732,9 +2352,11 @@ export async function boot(assets) {
     if (hd) {
       const nr = assets.world.near, [mlat, mlon] = metresPerDegree(nr.frame_lat ?? (nr.south + nr.north) / 2);
       const pl = hd.places.map(([la, lo]) => ({ x: (lo - nr.west) * mlon, n: (la - nr.south) * mlat }))
-        .filter(q => { const T = routeData.track_down;
+        .filter(q => {
+          const T = routeData.track_down;
           for (let i = 0; i < T.length; i += 25) if (Math.abs(T[i][0] - q.x) < 5000 && Math.abs(T[i][1] - q.n) < 5000) return true;
-          return false; });
+          return false;
+        });
       const hm = buildHorses(pl, demAt, hd.mesh);
       if (hm.count) horsesMesh = colouredVao(hm);
       state.horsePlaces = pl;
@@ -1912,7 +2534,7 @@ export async function boot(assets) {
       state.propList = list;
     } catch (e) { console.warn("street furniture unavailable", e); }
   })();
-  function drawProps(vp, eye, sunDir, pal, lift) {
+  function drawProps(vp, eye, sunDir, pal, lift, env) {
     if (!propSet) return;
     gl.useProgram(pMdl.p);
     gl.uniformMatrix4fv(pMdl.u.uVP, false, vp);
@@ -1925,6 +2547,17 @@ export async function boot(assets) {
     gl.uniform3fv(pMdl.u.uFogCol, pal.horizon);
     gl.uniform1f(pMdl.u.uFogDensity, pal.fog);
     gl.uniform1f(pMdl.u.uLift, lift);
+    if (env) {
+      if (pMdl.u.uWet) gl.uniform1f(pMdl.u.uWet, env.wet);
+      if (pMdl.u.uDither) gl.uniform1f(pMdl.u.uDither, 1.0 / 220.0);
+      if (pMdl.u.uCloudDeck) gl.uniform4fv(pMdl.u.uCloudDeck, env.decks.a);
+      if (pMdl.u.uCloudShape) gl.uniform4fv(pMdl.u.uCloudShape, env.decks.aShape);
+      if (pMdl.u.uCloudWind) gl.uniform4fv(pMdl.u.uCloudWind, env.decks.wind);
+      if (pMdl.u.uCloudT) gl.uniform1f(pMdl.u.uCloudT, env.cloudT);
+      if (pMdl.u.uCloudShadow) gl.uniform1f(pMdl.u.uCloudShadow, env.cloudShadow);
+    }
+    setStreetLights(pMdl);
+    setShadows(pMdl, !(env && env.reflect));
     gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D, propSet.tex);
     gl.uniform1i(pMdl.u.uTex, 12);
     for (const m of propSet.models) {
@@ -1939,7 +2572,7 @@ export async function boot(assets) {
     const ex = lineEx;
     if (ex) {
       const waterAtL = (north) => wA + wB * north;
-      const m = buildCityExtras(ex, (x, y) => [x, y], demAt, waterAtL, railDistAt, onModelBridge);
+      const m = buildCityExtras(ex, (x, y) => [x, y], demAt, waterAtL, railDistAt, onModelBridge, onRoadCarriageway);
       if (m.count) lineExtras = colouredVao(m);
       // structures outside the city (the oil wells' pumpjacks by S21)
       if (ex.structs && ex.structs.length) {
@@ -1989,7 +2622,7 @@ export async function boot(assets) {
     }
   } catch (e) { console.warn("traffic lights unavailable", e); }
   roadTraffic.dipAt = (x, y) => underpassDip(railDistAt, x, y);
-  let roadRepop = 0;
+  roadRepop = 0;
   // the Danube's fairway, worked out from the land cover, and what is on it
   const riverTraffic = new RiverTraffic(
     danubeLane(routeData.track_down, coverAt, demAt));
@@ -2072,7 +2705,7 @@ export async function boot(assets) {
   // and a snowfield all clip at white and the only way to see the sky is to
   // darken the ground. Falls back to 8-bit where the extension is missing.
   const hdrOK = !!(gl.getExtension("EXT_color_buffer_half_float")
-                   || gl.getExtension("EXT_color_buffer_float"));
+    || gl.getExtension("EXT_color_buffer_float"));
   const HDR_FMT = hdrOK ? gl.RGBA16F : gl.RGBA8;
   const HDR_TYPE = hdrOK ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
   const fbo = gl.createFramebuffer();
@@ -2152,7 +2785,7 @@ export async function boot(assets) {
   const dummyTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, dummyTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
-                new Uint8Array([40, 70, 80, 255]));
+    new Uint8Array([40, 70, 80, 255]));
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
@@ -2178,11 +2811,11 @@ export async function boot(assets) {
     const f = (m - pts[0][3]) / 10;
     const i = Math.max(0, Math.min(pts.length - 2, Math.floor(f)));
     const u = f - i, a = pts[i], b = pts[i + 1];
-    return [a[0] + u*(b[0]-a[0]), a[1] + u*(b[1]-a[1]), a[2] + u*(b[2]-a[2])];
+    return [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2])];
   }
   function tanAt(pts, m) {
     const a = ptAt(pts, m - 10), b = ptAt(pts, m + 10);
-    const dx = b[0]-a[0], dy = b[1]-a[1];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
     const L = Math.hypot(dx, dy) || 1;
     return [dx / L, dy / L];
   }
@@ -2202,7 +2835,7 @@ export async function boot(assets) {
     // state.dynRes (0.55..1) is the automatic part: it drops when frames get
     // slow and comes back when they recover, so a weaker machine stays smooth
     const scale = Math.max(0.6, Math.round(Math.min(w, h) / 300)
-                                / ((state.sharp || 1.4) * (state.dynRes || 1)));
+      / ((state.sharp || 1.4) * (state.dynRes || 1)));
     RES.w = Math.max(320, Math.min(2600, Math.round(w / scale)));
     RES.h = Math.max(180, Math.min(1600, Math.round(h / scale)));
     sizeTarget(RES.w, RES.h);
@@ -2260,7 +2893,7 @@ export async function boot(assets) {
   if (cloudSel) {
     cloudSel.innerHTML = `<option value="">${tt("— a helyzet szerint —", "— as the weather has it —")}</option>` +
       CLOUD_TYPES.filter(c => c.id !== "clear").map(c =>
-      `<option value="${c.id}">${c.code} · ${tt(c.hu, c.la || c.hu)}</option>`).join("");
+        `<option value="${c.id}">${c.code} · ${tt(c.hu, c.la || c.hu)}</option>`).join("");
     cloudSel.value = state.cloudType;
   }
   // The panel says what the situation actually means: which decks are up,
@@ -2281,7 +2914,7 @@ export async function boot(assets) {
     const p = w.precip.kind && w.precip.rate > 0.02
       ? `${(LANG === "en" ? PRECIP_EN : PRECIP)[w.precip.kind]} ${(w.precip.rate * 100) | 0}%` : tt("száraz", "dry");
     const pal = weatherPalette(skyPalette(sunPosition(state.day, state.hour).alt),
-                               w, state.fog);
+      w, state.fog);
     let next = "";
     if (state.front) {
       const f = state.front, dir = f.speed >= 0 ? 1 : -1;
@@ -2290,8 +2923,8 @@ export async function boot(assets) {
       if (nx && d > -2600) {
         const closing = Math.abs(f.speed) + dir * (-(driver.v || 0) * (route.dir || 1));
         next = d > 2600 ? `<br><b>${tt("jön:", "coming:")}</b> ${tt(nx.hu, nx.en)} · ${(d / 1000).toFixed(0)} km` +
-                          (closing > 0.5 ? ` · ~${Math.max(1, Math.round(d / closing / 60))} ${tt("perc", "min")}` : "")
-                        : `<br><b>${tt("átvonul:", "passing:")}</b> ${tt(nx.hu, nx.en)}`;
+          (closing > 0.5 ? ` · ~${Math.max(1, Math.round(d / closing / 60))} ${tt("perc", "min")}` : "")
+          : `<br><b>${tt("átvonul:", "passing:")}</b> ${tt(nx.hu, nx.en)}`;
       }
     }
     const txt =
@@ -2382,6 +3015,18 @@ export async function boot(assets) {
   // ---- the car against the world (collide.js): building walls, the other
   // cars, and trains. A car standing on the line is seen by the trains,
   // which brake for it; a train that cannot stop in time hits it.
+  const knockedProps = [];
+  window.__knockedProps = knockedProps;
+  function spawnKnockedProp(prop, vx, vz, vy = 4.6) {
+    prop.knocked = true;
+    knockedProps.push({
+      x: prop.x, y: prop.y + 0.05, n: prop.n,
+      vx, vy, vz, yaw: prop.ang || 0, pitch: 0, roll: 0,
+      spin: (Math.random() >= 0.5 ? 1 : -1) * (5 + Math.random() * 5),
+      kind: prop.kind, life: 5.0, landed: false
+    });
+    if (knockedProps.length > 24) knockedProps.shift();
+  }
   function carWorld(car) {
     const fx = Math.sin(car.yaw), fn = Math.cos(car.yaw);
     let hit = null;
@@ -2407,18 +3052,155 @@ export async function boot(assets) {
         car.v *= dot < -0.85 ? -0.12 : 1 + dot * 0.9;
       }
     }
-    // the other cars: a disc each, and they stop where they are hit
+    // Player vehicle vs AI traffic: full-footprint mass-weighted push/ramming physics
+    const spec = PLAYER_VEHICLES[car.vehIdx || 0] || PLAYER_VEHICLES[0];
+    const pMass = spec.mass || 1.5;
+    const pRad = spec.radius || 1.05;
+    const hlP = (spec.len || 4.4) * 0.5;
+    const hwP = spec.kind === "bus_solo" || spec.kind === "bus_artic" || spec.kind === "trolley" ? 1.28 : pRad;
+    const rxC = -fn, rnC = fx;
     if (roadTraffic) {
       for (const v of roadTraffic.vehicles) {
         const q = roadTraffic.place(v);
-        const dx = car.x - q.x, dn = car.n - q.z, d = Math.hypot(dx, dn);
-        const min = 1.9 + Math.min(4, v.type.len * 0.22);
-        if (d >= min || d < 1e-3) continue;
-        car.x += dx / d * (min - d); car.n += dn / d * (min - d);
-        bump(Math.abs(car.v - v.v * (q.fx * fx + q.fz * fn) * v.dir), tt("Koccanás", "Fender bender"));
-        car.v *= 0.3; v.v = 0;
+        const qy = v.blast ? v.blast.y : (roadTraffic.surfaceAt ? roadTraffic.surfaceAt(q.x, q.z) : demAt(q.x, q.z));
+        if (isFinite(qy) && Math.abs(car.y - qy) > 3.2) continue;
+        const dx = q.x - car.x, dn = q.z - car.n;
+        const alongCar = dx * fx + dn * fn;
+        const sideCar = dx * rxC + dn * rnC;
+        const limA = hlP + v.type.len * 0.46;
+        const limS = hwP + v.type.wid * 0.46;
+        if (Math.abs(alongCar) >= limA || Math.abs(sideCar) >= limS) continue;
+        const aiMass = v.type.mass || 1.5;
+        const ratio = pMass / (pMass + aiMass);
+        const penA = limA - Math.abs(alongCar), penS = limS - Math.abs(sideCar);
+        let nx = 0, nn = 0, ov = 0; // outward normal from player -> AI vehicle
+        if (penA < penS) {
+          const sg = alongCar >= 0 ? 1 : -1;
+          nx = fx * sg; nn = fn * sg; ov = penA;
+        } else {
+          const sg = sideCar >= 0 ? 1 : -1;
+          nx = rxC * sg; nn = rnC * sg; ov = penS;
+        }
+        car.x -= nx * ov * (1 - ratio * 0.72);
+        car.n -= nn * ov * (1 - ratio * 0.72);
+        const relV = Math.abs(car.v - (v.blast ? 0 : v.v * (q.fx * fx + q.fz * fn) * v.dir));
+        if (ratio >= 0.35 && ((ratio > 0.62 && Math.abs(car.v) > 1.8) || (!v.blast && relV > 6.0))) {
+          const alreadyBlasted = !!v.blast;
+          const spd = Math.min(26, Math.max(10.5, (Math.abs(car.v) + (v.blast ? 0 : v.v * 0.4)) * ratio * 1.45));
+          const svx = nx * spd + fx * Math.abs(car.v) * ratio * 0.85 + (sideCar >= 0 ? rxC : -rxC) * 3.2;
+          const svz = nn * spd + fn * Math.abs(car.v) * ratio * 0.85 + (sideCar >= 0 ? rnC : -rnC) * 3.2;
+          roadTraffic.shove(v, svx, svz, alreadyBlasted ? 1.8 : 2.8 + ratio * 2.8, (Math.random() >= 0.5 ? 1 : -1) * (3.2 + ratio * 3.5));
+          if (!alreadyBlasted) {
+            car.v *= Math.max(0.68, 1 - (1 - ratio) * 0.45);
+            bump(relV * (1 - ratio * 0.5), tt("Ütközés", "Vehicle rammed"));
+            for (let k = 0; k < 6; k++) {
+              vfx.spawn(2, q.x, car.y + 0.7, -q.z, (Math.random() - 0.5) * 9, 2 + Math.random() * 4, (Math.random() - 0.5) * 9, 0.28, 0.04, 0.45, 2900);
+            }
+          } else {
+            car.v *= 0.96;
+          }
+        } else {
+          if (spec.leanIn && ratio < 0.35 && (relV > 2.0 || v.v > 2.5)) {
+            if (triggerCarBail(car, -nx * 5.0, -nn * 5.0, "car")) {
+              state.messages = state.messages || [];
+              state.messages.push({ text: tt("🛴 Elütött egy autó — elestél!", "🛴 Knocked off by traffic!"), t: 2.6, tone: "bad" });
+              for (let k = 0; k < 5; k++) vfx.spawn(2, car.x, car.y + 0.6, -car.n, (Math.random() - 0.5) * 7, 3, (Math.random() - 0.5) * 7, 0.25, 0.04, 0.4, 2900);
+            }
+          }
+          bump(relV, tt("Koccanás", "Fender bender"));
+          car.v *= ratio < 0.35 ? -0.35 : (0.15 + ratio * 0.35);
+          if (!v.blast) v.v = Math.max(0, v.v * (1 - ratio));
+        }
       }
-      roadTraffic.obstacles = [{ x: car.x, n: car.n }];
+      roadTraffic.obstacles = [{ x: car.x, y: car.y, n: car.n, r: Math.max(2.0, hwP + 1.4) }];
+    }
+    // Player vehicle vs breakable & solid StreetBits sidewalk props (skip if bunny-hopped cleanly over low prop)
+    if (streetBits && streetBits.queryProps && !car.bail) {
+      const props = streetBits.queryProps(car.x, car.n, hlP + 2.5);
+      for (const prop of props) {
+        if ((car.airY || 0) > prop.h * 0.72) continue;
+        const dx = prop.x - car.x, dn = prop.n - car.n;
+        const alongCar = dx * fx + dn * fn, sideCar = dx * rxC + dn * rnC;
+        const limA = hlP + prop.r, limS = hwP + prop.r;
+        if (Math.abs(alongCar) >= limA || Math.abs(sideCar) >= limS) continue;
+        const canBreak = !prop.hard || (pMass >= 12.0 && prop.kind === "pole" && Math.abs(car.v) > 6.0);
+        if (canBreak) {
+          if (spec.leanIn) {
+            if (Math.abs(car.v) > 4.2) {
+              triggerCarBail(car, -fx * 3.5, -fn * 3.5, "prop");
+              state.messages = state.messages || [];
+              state.messages.push({ text: tt("💥 Nekimentél egy tereptárgynak!", "💥 Wiped out on street obstacle!"), t: 2.4, tone: "bad" });
+            } else {
+              car.v = -car.v * 0.3;
+            }
+          } else {
+            const pspd = Math.max(6.5, Math.abs(car.v) * 1.25);
+            spawnKnockedProp(prop, fx * pspd + rxC * (sideCar >= 0 ? 2.5 : -2.5), fn * pspd + rnC * (sideCar >= 0 ? 2.5 : -2.5), 4.2 + Math.min(4.0, Math.abs(car.v) * 0.25));
+            car.v *= 0.94;
+            car.shake = Math.max(car.shake || 0, 0.16);
+            for (let k = 0; k < 5; k++) vfx.spawn(2, prop.x, prop.y + 0.6, -prop.n, (Math.random() - 0.5) * 8, 3, (Math.random() - 0.5) * 8, 0.22, 0.04, 0.4, 2900);
+            if (prop.kind === "hydrant") {
+              for (let k = 0; k < 14; k++) {
+                vfx.spawn(6, prop.x + (Math.random() - 0.5) * 0.25, prop.y + 0.35, -prop.n + (Math.random() - 0.5) * 0.25,
+                  (Math.random() - 0.5) * 2.2, 4.5 + Math.random() * 5.5, (Math.random() - 0.5) * 2.2,
+                  0.35, 1.35, 0.85 + Math.random() * 0.6, 0, -9.8);
+              }
+            }
+          }
+        } else {
+          const penA = limA - Math.abs(alongCar), penS = limS - Math.abs(sideCar);
+          let px = 0, pn = 0;
+          if (penA < penS) { const sg = alongCar >= 0 ? 1 : -1; px = -fx * penA * sg; pn = -fn * penA * sg; }
+          else { const sg = sideCar >= 0 ? 1 : -1; px = -rxC * penS * sg; pn = -rnC * penS * sg; }
+          car.x += px; car.n += pn;
+          if (spec.leanIn && Math.abs(car.v) > 4.5) {
+            triggerCarBail(car, px * 3, pn * 3, "solid_prop");
+          } else {
+            bump(Math.abs(car.v), tt("Ütközés", "Hit street fixture"));
+            car.v *= -0.25;
+            car.shake = Math.max(car.shake || 0, 0.45);
+          }
+        }
+      }
+    }
+    // Player vehicle vs scheduled Trams, Buses & Trolleybuses (solid OBB collision & tram knockback)
+    if (trams && trams.activeBodies) {
+      const bodies = trams.activeBodies(state.hour * 3600, car.x, car.n, 160, state.tram);
+      for (const tb of bodies) {
+        if (Math.abs(car.y - tb.y) > 3.2) continue;
+        const dx = car.x - tb.x, dn = car.n - tb.n;
+        const rx = -tb.fn, rn = tb.fx;
+        const along = dx * tb.fx + dn * tb.fn;
+        const side = dx * rx + dn * rn;
+        const limA = tb.hl + hlP * 0.85, limS = tb.hw + hwP;
+        if (Math.abs(along) >= limA || Math.abs(side) >= limS) continue;
+        const penA = limA - Math.abs(along), penS = limS - Math.abs(side);
+        let pushDirX = 0, pushDirN = 0, pen = 0;
+        if (penA < penS) {
+          const sgn = along >= 0 ? 1 : -1;
+          pushDirX = tb.fx * sgn; pushDirN = tb.fn * sgn; pen = penA;
+        } else {
+          const sgn = side >= 0 ? 1 : -1;
+          pushDirX = rx * sgn; pushDirN = rn * sgn; pen = penS;
+        }
+        car.x += pushDirX * pen; car.n += pushDirN * pen;
+        const hitSpd = Math.hypot(tb.fx * tb.v - fx * car.v, tb.fn * tb.v - fn * car.v);
+        if (tb.v > 1.5 && tb.mass > pMass) {
+          if (spec.leanIn) triggerCarBail(car, pushDirX * 6, pushDirN * 6, "tram");
+          const kick = Math.min(12, tb.v * 0.65);
+          car.x += pushDirX * kick * 0.28 + tb.fx * kick * 0.25;
+          car.n += pushDirN * kick * 0.28 + tb.fn * kick * 0.25;
+          car.v = -car.v * 0.25;
+          car.shake = 0.85;
+          bump(hitSpd, tb.mode === "tram" ? tt("Elütött a villamos!", "Struck by a tram!") : tt("Ütközés BKK járattal", "Transit collision"));
+          for (let k = 0; k < 8; k++) {
+            vfx.spawn(2, car.x, car.y + 0.8, -car.n, (Math.random() - 0.5) * 10, 2 + Math.random() * 4, (Math.random() - 0.5) * 10, 0.3, 0.04, 0.45, 2900);
+          }
+        } else {
+          car.v *= 0.2;
+          bump(hitSpd, tt("Ütközés", "Transit collision"));
+        }
+      }
     }
     // the railway: which chainage the car stands on, if it is on the line
     const rd = railDistAt(car.x, car.n);
@@ -2464,6 +3246,7 @@ export async function boot(assets) {
   const COLLECT = POIS.filter(p => p.lm ? p.w >= 3 : p.far ? p.w >= 2.45 : p.w >= 1.7);
   addEventListener("keydown", e => {
     if (e.code === "KeyZ" && e.shiftKey && !e.repeat && !state.menu) { photoMode(!state.photo); return; }
+    if (e.code === "KeyP" && e.altKey && !e.repeat && !state.menu) { e.preventDefault(); toggleRefOverlay(); return; }
     if (e.code === "KeyZ" && !e.repeat && !state.menu) state.snapReq = true;
     if (e.code === "Escape" && state.photo) photoMode(false);
   });
@@ -2472,14 +3255,18 @@ export async function boot(assets) {
   // colour settings, depth of field and the tilt-shift "miniature" among
   // them. Click the picture to focus on what is under the pointer. The
   // shutter saves a PNG and files any landmark in the frame in the album.
-  const PHOTO0 = { dof: 0, focus: 120, aperture: 0.6, band: 0.45, hue: 0, sat: 1, contrast: 1, warm: 0,
-                   orbit: null, lights: [], lightI: 1 };
+  const PHOTO0 = {
+    dof: 0, focus: 120, aperture: 0.6, band: 0.45, hue: 0, sat: 1, contrast: 1, warm: 0,
+    orbit: null, lights: [], lightI: 1
+  };
   let photoSaved = null;
   function photoMode(on) {
     const ui = document.getElementById("photoUI");
     if (on && !state.photo) {
-      photoSaved = { paused: state.paused, fov: state.fov, fly: state.fly, follow: state.follow,
-                     exposure: state.exposure, vignette: state.vignette, grain: state.grain, yaw: state.yaw, pitch: state.pitch };
+      photoSaved = {
+        paused: state.paused, fov: state.fov, fly: state.fly, follow: state.follow,
+        exposure: state.exposure, vignette: state.vignette, grain: state.grain, yaw: state.yaw, pitch: state.pitch
+      };
       const c = state.lastCam ? state.lastCam.eye : [0, 200, 0];
       state.photo = { ...PHOTO0, lights: [] };
       photoFx.show(true);
@@ -2489,10 +3276,12 @@ export async function boot(assets) {
         // the free camera from where the view was, looking the same way
         state.fly = { p: [c[0], c[1], c[2]], speed: 10 };
         if (state.lastCam) {
-          const P = (x, y) => { const m = state.lastCam.invVP;
+          const P = (x, y) => {
+            const m = state.lastCam.invVP;
             const v = [x, y, 1, 1], o = [0, 0, 0, 0];
             for (let i = 0; i < 4; i++) o[i] = m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i] * v[3];
-            return [o[0] / o[3], o[1] / o[3], o[2] / o[3]]; };
+            return [o[0] / o[3], o[1] / o[3], o[2] / o[3]];
+          };
           const far = P(0, 0), d = norm(sub(far, c));
           state.yaw = Math.atan2(d[0], -d[2]); state.pitch = d[1] / Math.max(1e-3, Math.hypot(d[0], d[2]));
         }
@@ -2504,8 +3293,10 @@ export async function boot(assets) {
     } else if (!on && state.photo) {
       state.photo = null;
       photoFx.show(false); photoFx.clear();
-      Object.assign(state, { paused: photoSaved.paused, fov: photoSaved.fov, fly: photoSaved.fly, follow: photoSaved.follow,
-                             exposure: photoSaved.exposure, vignette: photoSaved.vignette, grain: photoSaved.grain });
+      Object.assign(state, {
+        paused: photoSaved.paused, fov: photoSaved.fov, fly: photoSaved.fly, follow: photoSaved.follow,
+        exposure: photoSaved.exposure, vignette: photoSaved.vignette, grain: photoSaved.grain
+      });
       if (!photoSaved.fly) { state.yaw = photoSaved.yaw; state.pitch = photoSaved.pitch; }
       document.body.classList.remove("photo");
       ui.classList.remove("on");
@@ -2531,10 +3322,12 @@ export async function boot(assets) {
   state.darkW = 1;
   if (new URLSearchParams(location.search).get("mode") === "dark") {
     state.dark = true;                    // (input.js: K and J belong to the weapons here)
-    const say = (t) => { const n = document.getElementById("photoToast"); if (!n) return;
+    const say = (t) => {
+      const n = document.getElementById("photoToast"); if (!n) return;
       n.innerHTML = `<div><b>${t}</b><span>${tt("K: csapás a kép közepére · J: másik fegyver", "K: strike the middle of the view · J: another weapon")}</span></div>`;
       n.classList.remove("on"); void n.offsetWidth; n.classList.add("on");
-      clearTimeout(say.tm); say.tm = setTimeout(() => n.classList.remove("on"), 2500); };
+      clearTimeout(say.tm); say.tm = setTimeout(() => n.classList.remove("on"), 2500);
+    };
     const pickW = (i) => { state.darkW = i; const w = DARK_W[i]; say(tt("Fegyver: ", "Weapon: ") + tt(w.hu, w.en)); syncDark(); };
     const strike = () => {
       const t = distanceAt(0, 0), L = state.lastCam;
@@ -2597,7 +3390,7 @@ export async function boot(assets) {
     if (!t || t.svc.id === "player") return;
     const svc = (assets.timetable.services || []).find(x => x.id === t.id) || null;
     const sc = t.stock === "FREIGHT" || /^teher/i.test(t.name) ? "Freight"
-             : t.stock === "EC" ? "EC" : (t.name.match(/^[A-Z]+\d+/) || [state.scenario || "S70"])[0];
+      : t.stock === "EC" ? "EC" : (t.name.match(/^[A-Z]+\d+/) || [state.scenario || "S70"])[0];
     const v = t.v, m = t.m;
     if (state.person) state.person.active = false;
     if (state.car) state.car.active = false;
@@ -2638,27 +3431,43 @@ export async function boot(assets) {
     state.yaw = out ? 0.35 : 0; state.pitch = out ? -0.1 : -0.05; state.zoom = 1;
     state.tram = { ri, dep, out: !!out };
     const r = trams.routes[ri];
-    (state.messages = state.messages || []).push({ t: 7, tone: "",
-      text: tt(`${r.ref}-es villamos${r.to ? " → " + r.to : ""}. C: kívülről · Esc: vissza a vonathoz`, `Tram ${r.ref}${r.to ? " → " + r.to : ""}. C: from outside · Esc: back to the train`) });
+    const modeHu = r.mode === "metro" ? "metró" : r.mode === "bus" ? "BKK busz" : r.mode === "trolley" ? "trolibusz" : "villamos";
+    const modeEn = r.mode === "metro" ? "Metro" : r.mode === "bus" ? "BKK Bus" : r.mode === "trolley" ? "Trolleybus" : "Tram";
+    (state.messages = state.messages || []).push({
+      t: 7, tone: "",
+      text: tt(`${r.ref} ${modeHu}${r.to ? " → " + r.to : ""}. M: kézi vezetés · C: kívülről · Esc: vissza`, `${modeEn} ${r.ref}${r.to ? " → " + r.to : ""}. M: drive · C: outside · Esc: back`)
+    });
   }
   window.__boardTram = (ri, dep, out = true) => { if (trams) boardTram(ri, dep, out); };
   // the nearest running tram to a point (the map's pin)
   window.__tramNear = (x, n) => {
     if (!trams) return false;
     const nx = trams.nearest(state.hour * 3600, x, n);
-    if (!nx) { (state.messages = state.messages || []).push({ t: 6, tone: "warn",
-      text: tt("Most nem jár villamos (4:30 és éjfél között közlekednek).", "No trams are running now (they run from 4:30 to midnight).") }); return false; }
+    if (!nx) {
+      (state.messages = state.messages || []).push({
+        t: 6, tone: "warn",
+        text: tt("Most nem jár közlekedési járat (4:30 és éjfél között közlekednek).", "No transit routes running now (4:30 to midnight).")
+      }); return false;
+    }
     boardTram(nx.ri, nx.dep, true);
     return true;
   };
-  // the line picker (owner, Oct 2026: "no way of switching between 4-6, 2,
-  // 1, 3, 56, 61"): shown by the Villamos button and while riding
+  // Grouped BKK line picker: yellow trams, sky-blue BKK buses, crimson trolleybuses & M1/M2/M4 metro
   {
     const tb = document.getElementById("tramBar");
     if (tb && trams) {
-      const refs = [...new Set(trams.routes.map(r => r.ref))].sort((a, b) => a - b);
-      tb.innerHTML = `<b>${tt("Villamos", "Tram")}</b>` + refs.map(r => `<button data-ref="${r}">${r}</button>`).join("") +
-        `<button class="x">${tt("leszáll", "leave")}</button>`;
+      const sortRefs = (arr) => [...new Set(arr)].sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+      const tramRefs = sortRefs(trams.routes.filter(r => r.mode === "tram").map(r => r.ref));
+      const busRefs = sortRefs(trams.routes.filter(r => r.mode === "bus").map(r => r.ref));
+      const trolRefs = sortRefs(trams.routes.filter(r => r.mode === "trolley").map(r => r.ref));
+      const metroRefs = [...new Set(trams.routes.filter(r => r.mode === "metro").map(r => r.ref))];
+      const btns = (arr, cls = "") => arr.map(r => `<button class="${typeof cls === "function" ? cls(r) : cls}" data-ref="${r}">${r}</button>`).join("");
+      tb.innerHTML = `<b>${tt("BKK", "BKK")}</b>`
+        + btns(tramRefs)
+        + (busRefs.length ? `<span class="sep"></span><b>${tt("Busz", "Bus")}</b>` + btns(busRefs, "bkk-bus") : "")
+        + (trolRefs.length ? `<span class="sep"></span><b>${tt("Troli", "Trol")}</b>` + btns(trolRefs, "bkk-trol") : "")
+        + (metroRefs.length ? `<span class="sep"></span><b>${tt("Metró", "Metro")}</b>` + btns(metroRefs, r => `bkk-${r.toLowerCase()}`) : "")
+        + `<button class="x">${tt("leszáll", "leave")}</button>`;
       tb.querySelectorAll("button[data-ref]").forEach(b => b.addEventListener("click", () => window.__tram(b.dataset.ref)));
       tb.querySelector(".x").addEventListener("click", () => { state.tramBar = false; if (state.tram) window.__tram(); });
       setInterval(() => {
@@ -2671,6 +3480,44 @@ export async function boot(assets) {
     }
     window.__tramBar = () => { state.tramBar = true; if (!state.tram) window.__tram(); };
   }
+  // One-click player vehicle switcher bar (cars, BKK buses, trolley, MOL Bubi bicycle, e-scooter)
+  {
+    const cb = document.getElementById("carBar");
+    if (cb) {
+      const picks = [
+        [0, tt("🚗 Autó", "🚗 Car"), ""],
+        [4, tt("🚕 Taxi", "🚕 Taxi"), ""],
+        [5, tt("🚐 Furgon", "🚐 Van"), ""],
+        [6, tt("🚌 Busz 12m", "🚌 Bus 12m"), "bkk-bus"],
+        [7, tt("🚌 Csuklós 18m", "🚌 Artic 18m"), "bkk-bus"],
+        [8, tt("🚎 Troli", "🚎 Trolley"), "bkk-trol"],
+        [9, tt("🚲 Bubi", "🚲 Bubi"), "bkk-micro"],
+        [10, tt("🛴 E-Roller", "🛴 Scooter"), "bkk-micro"]
+      ];
+      cb.innerHTML = `<b>${tt("Jármű", "Drive")}</b>`
+        + picks.map(([idx, lbl, cls]) => `<button class="${cls}" data-vi="${idx}">${lbl}</button>`).join("")
+        + `<button class="x">${tt("kiszáll", "exit")}</button>`;
+      cb.querySelectorAll("button[data-vi]").forEach(b => b.addEventListener("click", () => {
+        if (!state.car || !state.car.active) return;
+        const idx = parseInt(b.dataset.vi, 10);
+        state.car.vehIdx = idx;
+        if (idx === 7 && state.car.trailerYaw == null) state.car.trailerYaw = state.car.yaw;
+        const veh = PLAYER_VEHICLES[idx] || PLAYER_VEHICLES[0];
+        state.messages = state.messages || [];
+        state.messages.push({ text: `🚗 ${tt(veh.name, veh.nameEn)}`, t: 2.2, tone: "good" });
+      }));
+      cb.querySelector(".x").addEventListener("click", () => {
+        if (state.car) state.car.active = false;
+      });
+      setInterval(() => {
+        const on = !state.menu && !state.photo && !!(state.car && state.car.active);
+        cb.classList.toggle("on", on);
+        if (!on) return;
+        const cur = state.car ? (state.car.vehIdx || 0) : -1;
+        cb.querySelectorAll("button[data-vi]").forEach(b => b.classList.toggle("on", parseInt(b.dataset.vi, 10) === cur));
+      }, 200);
+    }
+  }
   addEventListener("keydown", e => {
     if (!state.tram || state.menu) return;
     if (e.code === "KeyC") { state.tram.out = !state.tram.out; state.yaw = state.tram.out ? 0.35 : 0; state.pitch = state.tram.out ? -0.1 : -0.05; e.stopImmediatePropagation(); }
@@ -2679,9 +3526,11 @@ export async function boot(assets) {
   window.__addCrater = addCrater;
   function distanceAt(sx, sy) {
     const L = state.lastCam; if (!L) return null;
-    const m = L.invVP, P = (z) => { const v = [sx, sy, z, 1], o = [0, 0, 0, 0];
+    const m = L.invVP, P = (z) => {
+      const v = [sx, sy, z, 1], o = [0, 0, 0, 0];
       for (let i = 0; i < 4; i++) o[i] = m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i] * v[3];
-      return [o[0] / o[3], o[1] / o[3], o[2] / o[3]]; };
+      return [o[0] / o[3], o[1] / o[3], o[2] / o[3]];
+    };
     const a = L.eye, d = norm(sub(P(1), P(-1)));
     for (let t = 2; t < 20000; t *= 1.015, t += 0.5) {
       const x = a[0] + d[0] * t, y = a[1] + d[1] * t, n = -(a[2] + d[2] * t);
@@ -2709,9 +3558,11 @@ export async function boot(assets) {
   });
   // the panel: each control writes state.photo (or state) and shows its value
   const PH = [
-    ["phDof", v => { state.photo.dof = +v;
-        if (+v === 2) { state.photo.sat = Math.max(state.photo.sat, 1.3); state.photo.contrast = Math.max(state.photo.contrast, 1.12); } },
-        () => state.photo.dof, v => [tt("ki", "off"), tt("mélység", "depth"), tt("makett", "miniature")][v]],
+    ["phDof", v => {
+      state.photo.dof = +v;
+      if (+v === 2) { state.photo.sat = Math.max(state.photo.sat, 1.3); state.photo.contrast = Math.max(state.photo.contrast, 1.12); }
+    },
+      () => state.photo.dof, v => [tt("ki", "off"), tt("mélység", "depth"), tt("makett", "miniature")][v]],
     ["phFocus", v => { state.photo.focus = Math.pow(10, +v); }, () => Math.log10(state.photo.focus), () => `${Math.round(state.photo.focus)} m`],
     ["phAperture", v => { state.photo.aperture = +v; }, () => state.photo.aperture, v => (+v).toFixed(2)],
     ["phBand", v => { state.photo.band = +v; }, () => state.photo.band, v => `${Math.round(v * 100)}%`],
@@ -2745,8 +3596,10 @@ export async function boot(assets) {
   }));
   const bindFx = (id, key, conv = v => +v, fmt) => {
     const el = document.getElementById(id); if (!el) return;
-    el.addEventListener("input", () => { photoFx.fx[key] = el.type === "checkbox" ? el.checked : conv(el.value);
-      const o = document.getElementById(id + "V"); if (o && fmt) o.textContent = fmt(el.value); photoFx.refresh(); });
+    el.addEventListener("input", () => {
+      photoFx.fx[key] = el.type === "checkbox" ? el.checked : conv(el.value);
+      const o = document.getElementById(id + "V"); if (o && fmt) o.textContent = fmt(el.value); photoFx.refresh();
+    });
     el.addEventListener("change", () => el.dispatchEvent(new Event("input")));
     el.addEventListener("keydown", e => e.stopPropagation());      // typing a caption is not driving
   };
@@ -2780,13 +3633,129 @@ export async function boot(assets) {
   document.getElementById("phLightClr").addEventListener("click", e => { e.stopPropagation(); if (state.photo) state.photo.lights = []; });
   document.getElementById("phLightI").addEventListener("input", e => { if (state.photo) state.photo.lightI = +e.target.value; });
   document.getElementById("phShoot").addEventListener("click", e => { e.stopPropagation(); state.snapReq = true; });
-  document.getElementById("phReset").addEventListener("click", e => { e.stopPropagation();
+  document.getElementById("phReset").addEventListener("click", e => {
+    e.stopPropagation();
     Object.assign(state.photo, PHOTO0, { lights: [] }); photoFx.clear(); state.fov = photoSaved.fov; state.exposure = photoSaved.exposure;
-    state.vignette = photoSaved.vignette; state.grain = photoSaved.grain; syncPhotoUI(); });
+    state.vignette = photoSaved.vignette; state.grain = photoSaved.grain; syncPhotoUI();
+  });
   document.getElementById("phExit").addEventListener("click", e => { e.stopPropagation(); photoMode(false); });
-  document.getElementById("phFocusC").addEventListener("click", e => { e.stopPropagation();
-    const t = distanceAt(0, 0); if (t != null) { state.photo.focus = t; if (!state.photo.dof) state.photo.dof = 1; syncPhotoUI(); } });
+  document.getElementById("phFocusC").addEventListener("click", e => {
+    e.stopPropagation();
+    const t = distanceAt(0, 0); if (t != null) { state.photo.focus = t; if (!state.photo.dof) state.photo.dof = 1; syncPhotoUI(); }
+  });
   window.__photo = () => { state.snapReq = true; };
+
+  // ---- Reference photo placement / overlay mode (Alt+P, or #refPanel in photo mode)
+  const REF_PRESETS = {
+    westend: { label: "Nyugati / WestEnd", src: "docs/Screenshot 2026-11-15 at 23.03.46.png", east: 21240, hAbove: 162, north: 6075, yaw: 0.56, pitch: -0.58, fov: 58 },
+    oktogon: { label: "Oktogon", src: "docs/Screenshot 2026-11-15 at 23.04.11.png", east: 21750, hAbove: 68, north: 5340, yaw: 0.54, pitch: -0.44, fov: 56 },
+    blaha: { label: "Blaha / Corvin", src: "docs/Screenshot 2026-11-15 at 23.06.50.png", east: 22310, hAbove: 86, north: 4545, yaw: 3.04, pitch: -0.58, fov: 58 },
+    deak: { label: "Deák / Erzsébet", src: "docs/Screenshot 2026-11-15 at 23.07.21.png", east: 21045, hAbove: 102, north: 4795, yaw: 2.86, pitch: -0.54, fov: 60 },
+  };
+  let refKey = "westend", refObjUrl = null;
+  const refEl = document.getElementById("refOverlay");
+  const refAlphaEl = document.getElementById("refAlpha");
+  const refAlphaV = document.getElementById("refAlphaV");
+  const syncRefUI = () => {
+    const on = !!(refEl && refEl.classList.contains("on"));
+    document.getElementById("refToggle")?.classList.toggle("on", on);
+    document.querySelectorAll("#refPanel .refPre").forEach(b => b.classList.toggle("on", b.dataset.pre === refKey));
+    if (refAlphaEl && refEl) {
+      const a = Math.max(0, Math.min(100, +refAlphaEl.value || 45));
+      refEl.style.opacity = (a / 100).toFixed(2);
+      if (refAlphaV) refAlphaV.textContent = Math.round(a) + "%";
+    }
+  };
+  const snapRefCamera = (key = refKey) => {
+    const p = REF_PRESETS[key]; if (!p) return false;
+    const g = demAt(p.east, p.north);
+    const elev = (isFinite(g) ? g : 108) + p.hAbove;
+    state.follow = false;
+    if (state.menu) toggleMenu(false);
+    state.fly = { p: [p.east, elev, -p.north], speed: 12 };
+    state.yaw = p.yaw; state.pitch = p.pitch; state.fov = p.fov;
+    if (state.photo) syncPhotoUI();
+    return true;
+  };
+  const setRefPhoto = (opts = {}) => {
+    if (!refEl) return { visible: false, alpha: 0, preset: refKey, hasSrc: false };
+    if (opts === false || (opts && opts.visible === false)) {
+      refEl.classList.remove("on"); syncRefUI();
+      return { visible: false, alpha: +(refEl.style.opacity || 0.45), preset: refKey, hasSrc: !!refEl.getAttribute("src") };
+    }
+    if (opts && typeof opts === "object") {
+      if (opts.preset && REF_PRESETS[opts.preset]) {
+        refKey = opts.preset;
+        if (!opts.src) refEl.src = encodeURI(REF_PRESETS[refKey].src);
+      }
+      if (opts.src) refEl.src = opts.src;
+      if (isFinite(opts.alpha)) {
+        const pct = opts.alpha <= 1 ? Math.round(opts.alpha * 100) : Math.round(opts.alpha);
+        if (refAlphaEl) refAlphaEl.value = String(Math.max(0, Math.min(100, pct)));
+      }
+      if (opts.snap) snapRefCamera(refKey);
+      const show = opts.visible !== undefined ? !!opts.visible : true;
+      if (!refEl.getAttribute("src") && show && REF_PRESETS[refKey]) refEl.src = encodeURI(REF_PRESETS[refKey].src);
+      refEl.classList.toggle("on", show);
+    }
+    syncRefUI();
+    return { visible: refEl.classList.contains("on"), alpha: +(refEl.style.opacity || 0.45), preset: refKey, hasSrc: !!refEl.getAttribute("src") };
+  };
+  function toggleRefOverlay() {
+    if (!refEl) return false;
+    if (!refEl.getAttribute("src") && REF_PRESETS[refKey]) refEl.src = encodeURI(REF_PRESETS[refKey].src);
+    refEl.classList.toggle("on");
+    syncRefUI();
+    return refEl.classList.contains("on");
+  }
+  if (refEl) {
+    refEl.addEventListener("error", () => { refEl.classList.remove("on"); syncRefUI(); });
+    document.getElementById("refToggle")?.addEventListener("click", e => { e.stopPropagation(); toggleRefOverlay(); });
+    document.getElementById("refSnap")?.addEventListener("click", e => { e.stopPropagation(); snapRefCamera(refKey); });
+    document.querySelectorAll("#refPanel .refPre").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation();
+      setRefPhoto({ preset: b.dataset.pre, visible: true, snap: true });
+    }));
+    refAlphaEl?.addEventListener("input", () => syncRefUI());
+    const loadRefFile = (file) => {
+      if (!file || !file.type.startsWith("image/")) return;
+      if (refObjUrl) URL.revokeObjectURL(refObjUrl);
+      refObjUrl = URL.createObjectURL(file);
+      setRefPhoto({ src: refObjUrl, visible: true });
+    };
+    document.getElementById("refFile")?.addEventListener("change", e => { if (e.target.files?.[0]) loadRefFile(e.target.files[0]); });
+    const wrapEl = document.getElementById("wrap");
+    wrapEl?.addEventListener("dragover", e => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); });
+    wrapEl?.addEventListener("drop", e => {
+      const f = e.dataTransfer?.files?.[0];
+      if (f && f.type.startsWith("image/")) { e.preventDefault(); loadRefFile(f); }
+    });
+    document.getElementById("refClear")?.addEventListener("click", e => {
+      e.stopPropagation();
+      if (refObjUrl) { URL.revokeObjectURL(refObjUrl); refObjUrl = null; }
+      refEl.removeAttribute("src");
+      setRefPhoto({ visible: false });
+    });
+    document.getElementById("refCopyPose")?.addEventListener("click", e => {
+      e.stopPropagation();
+      const eye = state.fly ? state.fly.p : (state.lastCam ? state.lastCam.eye : [0, 0, 0]);
+      const pose = {
+        preset: refKey,
+        east: +eye[0].toFixed(1),
+        elev: +eye[1].toFixed(1),
+        north: +(-eye[2]).toFixed(1),
+        yaw: +state.yaw.toFixed(3),
+        pitch: +state.pitch.toFixed(3),
+        fov: +state.fov.toFixed(1),
+      };
+      const txt = JSON.stringify(pose);
+      navigator.clipboard?.writeText(txt).catch(() => { });
+      console.log("[RefPose]", txt);
+      const btn = e.currentTarget, old = btn.textContent;
+      btn.textContent = "✓"; setTimeout(() => { btn.textContent = old; }, 900);
+    });
+    syncRefUI();
+  }
   function takePhoto(eye, f) {
     const hx0 = Math.hypot(f[0], f[2]) || 1, fx = f[0] / hx0, fn = -f[2] / hx0;
     const ex = eye[0], en = -eye[2];
@@ -2810,16 +3779,18 @@ export async function boot(assets) {
     const full = src.toDataURL("image/png");
     const wx = (SITUATIONS.find(w => w.id === state.wxId) || {}).hu || "";
     const how = state.plane && state.plane.active ? tt("repülőből", "from a plane") : state.car && state.car.active ? tt("autóból", "from a car")
-              : state.drone && state.drone.active ? tt("drónról", "from a drone") : state.passenger ? tt("az ablakból", "from the window")
-              : state.fly ? tt("szabad kamerával", "free camera") : tt("a vonatról", "from the train");
+      : state.drone && state.drone.active ? tt("drónról", "from a drone") : state.passenger ? tt("az ablakból", "from the window")
+        : state.fly ? tt("szabad kamerával", "free camera") : tt("a vonatról", "from the train");
     let isNew = false;
     if (subject) {
       const prefs = loadPrefs();
       prefs.album = prefs.album || {};
       if (!prefs.album[subject.name]) {
         isNew = true;
-        prefs.album[subject.name] = { t: thumb, when: `${tt(dateOfYear(state.day).hu, dateOfYear(state.day).en)} ${fmtTime(state.hour)}`, wx, how,
-                                      line: new URLSearchParams(location.search).get("line") || "line70" };
+        prefs.album[subject.name] = {
+          t: thumb, when: `${tt(dateOfYear(state.day).hu, dateOfYear(state.day).en)} ${fmtTime(state.hour)}`, wx, how,
+          line: new URLSearchParams(location.search).get("line") || "line70"
+        };
         savePrefs(prefs);
       }
     }
@@ -2850,18 +3821,18 @@ export async function boot(assets) {
   // sound on: the recordings made by tools/make_announcements.py (a local
   // Hungarian voice, data/audio/ann/), else the browser's own hu-HU voice.
   const annSlug = n => n.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-                        .replace(/[^a-z0-9]/g, "_").replace(/^_+|_+$/g, "");
+    .replace(/[^a-z0-9]/g, "_").replace(/^_+|_+$/g, "");
   // kind: "" "Következő állomás: X." · "_veg" the same at the terminus ·
   // "_kov" "X következik." shortly before arriving
   async function announce(name, end, kind = end ? "_veg" : "") {
     if (!state.sound) return;
     const key = "ann_" + annSlug(name) + kind;
     if (sound.ctx && !sound.samples[key])
-      await sound.loadSample(key, `${window.DATA_BASE || "data/"}audio/ann/${key.slice(4)}.m4a`).catch(() => {});
+      await sound.loadSample(key, `${window.DATA_BASE || "data/"}audio/ann/${key.slice(4)}.m4a`).catch(() => { });
     if (sound.samples && sound.samples[key]) { setTimeout(() => sound.playSample(key, 0.9), 2500); return; }
     const text = kind === "_kov" ? `${name} következik.`
-               : end ? `Következő állomás: ${name}, a vonat végállomása. Kérjük, minden utasunk szálljon ki.`
-                     : `Következő állomás: ${name}.`;
+      : end ? `Következő állomás: ${name}, a vonat végállomása. Kérjük, minden utasunk szálljon ki.`
+        : `Következő állomás: ${name}.`;
     if (!window.speechSynthesis) return;
     const v = speechSynthesis.getVoices().find(v => /^hu/i.test(v.lang));
     if (!v) return;
@@ -2884,7 +3855,7 @@ export async function boot(assets) {
     const outward = dh < 0 ? [ty, -tx] : [-ty, tx];          // right of travel on a left-hand curve
     const ground = trackGround(route, m, demAt);
     const w = new TrainWreck(route, dir, carLayout(playerTrain), driver.v, ground,
-                             { severity: 0.25 + (lat - 2.6) / 2, outward });
+      { severity: 0.25 + (lat - 2.6) / 2, outward });
     state.wreck = w; state.wreckT = 0; state.wreckRest = 0;
     playerTrain.wreck = w.poses;
     driver.v = 0; driver.emergency = true; driver.setLever(-LEVER_MAX);
@@ -2949,10 +3920,10 @@ export async function boot(assets) {
         if (e.steel || R() < 0.3)
           for (let i = 0; i < 10 * k + 2; i++)
             vfx.spawn(2, e.e + (R() - 0.5) * 6, e.y, -(e.n + (R() - 0.5) * 6),
-                      e.ve * 0.6 + (R() - 0.5) * 8, 2 + R() * 6, -(e.vn * 0.6) + (R() - 0.5) * 8, 0.3, 0.08, 0.4 + R() * 0.6, 3000, -12);
+              e.ve * 0.6 + (R() - 0.5) * 8, 2 + R() * 6, -(e.vn * 0.6) + (R() - 0.5) * 8, 0.3, 0.08, 0.4 + R() * 0.6, 3000, -12);
         if (R() < 0.6)
           vfx.spawn(0, e.e + (R() - 0.5) * 10, e.y, -(e.n + (R() - 0.5) * 10), (R() - 0.5) * 2, 1 + R() * 2, (R() - 0.5) * 2,
-                    2, 6 + R() * 4, 2.5 + R() * 2, -1, 0.2);
+            2, 6 + R() * 4, 2.5 + R() * 2, -1, 0.2);
         state.shake = Math.max(state.shake || 0, 0.25 * k * Math.max(0, 1 - dist / 300));
       } else if (e.kind === "derail" || e.kind === "tear") {
         for (let i = 0; i < 24; i++)
@@ -3024,8 +3995,10 @@ export async function boot(assets) {
   // total lateness against the shadow's.
   function startDispatch(m) {
     if (!traffic.single || !traffic.single.length) { console.warn("no single track here"); return; }
-    const setIn = (id, v) => { const el = document.getElementById(id);
-      if (el) { el.value = v; el.dispatchEvent(new Event("input")); } };
+    const setIn = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) { el.value = v; el.dispatchEvent(new Event("input")); }
+    };
     setIn("daySlider", m.day); setIn("timeSlider", m.hour);
     if (window.__setWeather) window.__setWeather(m.wx);
     document.getElementById("endModal").style.display = "none";
@@ -3110,8 +4083,10 @@ export async function boot(assets) {
     state.dispatch = null;
     const a = routeData.stops.find(x => x.name === m.from), b = routeData.stops.find(x => x.name === m.to);
     if (!a || !b) { console.warn("mission stops not on this line", m); return; }
-    const setIn = (id, v) => { const el = document.getElementById(id);
-      if (el) { el.value = v; el.dispatchEvent(new Event("input")); } };
+    const setIn = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) { el.value = v; el.dispatchEvent(new Event("input")); }
+    };
     setIn("daySlider", m.day);
     setIn("timeSlider", m.hour);
     const wc = document.getElementById("wxChange");
@@ -3160,12 +4135,14 @@ export async function boot(assets) {
     if (state.runDir < 0) q.set("dir", "-1");
     if (state.fly) q.set("cam", [...state.fly.p.map(v => v.toFixed(1)), state.yaw.toFixed(3), state.pitch.toFixed(3)].join(","));
     const url = location.origin + location.pathname + "?" + q.toString();
-    const done = (t) => { const n = document.getElementById("photoToast"); if (!n) return;
+    const done = (t) => {
+      const n = document.getElementById("photoToast"); if (!n) return;
       n.innerHTML = `<div><b>${t}</b><span>${url.replace(/^https?:\/\//, "")}</span></div>`;
       n.classList.remove("on"); void n.offsetWidth; n.classList.add("on");
-      setTimeout(() => n.classList.remove("on"), 4000); };
+      setTimeout(() => n.classList.remove("on"), 4000);
+    };
     if (navigator.share && document.body.classList.contains("touch")) {
-      navigator.share({ title: document.title, url }).catch(() => {});
+      navigator.share({ title: document.title, url }).catch(() => { });
     } else if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(url).then(() => done(tt("A link a vágólapon", "Link copied")), () => done(tt("A link:", "The link:")));
     } else done(tt("A link:", "The link:"));
@@ -3175,8 +4152,10 @@ export async function boot(assets) {
     const q = new URLSearchParams(location.search);
     if (q.has("at") && !q.has("mission")) setTimeout(() => {
       const km = Math.max(route.m0 / 1000 + 0.06, Math.min(route.m1 / 1000 - 0.06, +q.get("at") || 0));
-      const setIn = (id, v) => { const el = document.getElementById(id);
-        if (el && isFinite(+v)) { el.value = v; el.dispatchEvent(new Event("input")); } };
+      const setIn = (id, v) => {
+        const el = document.getElementById(id);
+        if (el && isFinite(+v)) { el.value = v; el.dispatchEvent(new Event("input")); }
+      };
       if (q.has("d")) setIn("daySlider", q.get("d"));
       if (q.has("h")) setIn("timeSlider", q.get("h"));
       const lineQ = q.get("line") || "line70";
@@ -3202,15 +4181,15 @@ export async function boot(assets) {
     if (traffic.single) traffic.prefer = traffic.single.map(() => 0);
     // what you drive depends on what you are running (a mission may say)
     const stk = opts.mission && opts.mission.stock ? STOCKS[opts.mission.stock]
-              : state.scenario === "EC" ? STOCKS.EC
-              : state.scenario === "Freight" ? STOCKS.FREIGHT
-              : state.scenario === "S21" ? STOCKS.M416      // Lajosmizse: diesel, not wired past KÖKI
-              : /^Z/.test(state.scenario) || state.scenario === "S72" ? STOCKS.FLIRT : STOCKS.KISS;
+      : state.scenario === "EC" ? STOCKS.EC
+        : state.scenario === "Freight" ? STOCKS.FREIGHT
+          : state.scenario === "S21" ? STOCKS.M416      // Lajosmizse: diesel, not wired past KÖKI
+            : /^Z/.test(state.scenario) || state.scenario === "S72" ? STOCKS.FLIRT : STOCKS.KISS;
     driver.s = stk;
     sound.diesel = !!stk.diesel;         // the 416 has an engine, not an inverter
     playerTrain.stock = stk.stock; playerTrain.cars = stk.cars; playerTrain.length = stk.lengthM;
     driver.lever = 0; driver.emergency = false; driver.bcp = 0; driver.edb = 0;
-    
+
     // (the start jingle is played once below as 'szignal_mav'; this call used a
     // name that is never loaded)
 
@@ -3245,14 +4224,14 @@ export async function boot(assets) {
     // a wreck from the last run is cleared away
     if (state.wreck) { state.wreck = null; playerTrain.wreck = null; state.fly = null; }
     aiWrecks.length = 0;
-    playerTrain.svc.pattern = state.scenario === "EC" || state.scenario === "Freight" ? "none" : 
-                              state.scenario === "G70" ? "fast" : "all";
+    playerTrain.svc.pattern = state.scenario === "EC" || state.scenario === "Freight" ? "none" :
+      state.scenario === "G70" ? "fast" : "all";
     traffic.trains.length = 0; traffic.trains.push(playerTrain);
     traffic.seekTo(state.hour * 3600);
     // the player takes the next booked path in their direction
     const path = opts.path || (assets.timetable.services || []).find(
       sv => sv.dir === dir && sv.name.startsWith(state.scenario)
-            && sv.enter_s >= state.hour * 3600 - 600);
+        && sv.enter_s >= state.hour * 3600 - 600);
     state.path = path || null;
     state.lateness = null;
     state.pathIdx = 0;
@@ -3291,21 +4270,23 @@ export async function boot(assets) {
     state.finished = false;
     state.last99SignalStation = null;
     state.sigIdx = null; state.sigM = null;
-    
+
     // Play the starting signal
     if (sound.ctx) sound.playSample('szignal_mav');
-    
+
     toggleMenu(false);
   }
   document.getElementById("mClose").addEventListener("click", () => toggleMenu(false));
   // the panel folds down to its title; remembered per browser
   {
     const pnl = document.getElementById("panel"), fb = document.getElementById("foldBtn");
-    const setFold = (f, save) => { pnl.classList.toggle("folded", f); fb.textContent = f ? "▸" : "▾";
-                           if (save) try { localStorage.setItem("szobPanelFolded", f ? "1" : "0"); } catch (e) {} };
+    const setFold = (f, save) => {
+      pnl.classList.toggle("folded", f); fb.textContent = f ? "▸" : "▾";
+      if (save) try { localStorage.setItem("szobPanelFolded", f ? "1" : "0"); } catch (e) { }
+    };
     // folded to start with on a touch screen, where it would cover half the view
     let f0 = document.body.classList.contains("touch");
-    try { const v = localStorage.getItem("szobPanelFolded"); if (v === "1" || v === "0") f0 = v === "1"; } catch (e) {}
+    try { const v = localStorage.getItem("szobPanelFolded"); if (v === "1" || v === "0") f0 = v === "1"; } catch (e) { }
     setFold(f0);
     fb.addEventListener("click", e => { e.stopPropagation(); setFold(!pnl.classList.contains("folded"), true); });
     const lineId = new URLSearchParams(location.search).get("line") || "line70";
@@ -3313,8 +4294,8 @@ export async function boot(assets) {
     // the game's name on the panel; the line underneath it
     t.textContent = tt("Dunakanyar Szimulátor", "Dunakanyar Simulator");
     bt.textContent = lineId === "line2" ? "MÁV 2 · Nyugati – Pilis – Esztergom"
-                   : lineId === "s21" ? "S21 · Nyugati – Kőbánya-Kispest – Lajosmizse"
-                   : "MÁV 70 · Nyugati – Vác – Szob";
+      : lineId === "s21" ? "S21 · Nyugati – Kőbánya-Kispest – Lajosmizse"
+        : "MÁV 70 · Nyugati – Vác – Szob";
   }
   // (settings.js fills the start list, with last time's choice)
   outHour.textContent = fmtTime(+inpHour.value);
@@ -3324,8 +4305,10 @@ export async function boot(assets) {
   requestAnimationFrame(() => requestAnimationFrame(() => window.__loadDone && window.__loadDone()));
   setTimeout(() => window.__loadDone && window.__loadDone(), 2000);   // (a hidden tab runs no frames)
 
-  installInput({ cv, hud, panelCanvas, keys, route, routeData, driver,
-                 traffic, roadTraffic, riverTraffic, playerTrain, sound, startRun, toggleMenu });
+  installInput({
+    state, cv, hud, panelCanvas, keys, route, routeData, driver,
+    traffic, roadTraffic, riverTraffic, playerTrain, sound, startRun, toggleMenu
+  });
 
   function buildHeroMesh(p) {
     const V = [], C = [];
@@ -3373,9 +4356,9 @@ export async function boot(assets) {
     const capeBack = p.flying ? -0.80 : -0.25;
     const capeCol = [jacket[0] * 0.85, jacket[1] * 0.85, jacket[2] * 0.85];
     quad(P(-W * 0.95, -0.15, capeH0), P(W * 0.95, -0.15, capeH0),
-         P(W * 1.15, capeBack, capeH1), P(-W * 1.15, capeBack, capeH1), capeCol);
+      P(W * 1.15, capeBack, capeH1), P(-W * 1.15, capeBack, capeH1), capeCol);
     quad(P(-W * 1.15, capeBack, capeH1), P(W * 1.15, capeBack, capeH1),
-         P(W * 0.95, -0.15, capeH0), P(-W * 0.95, -0.15, capeH0), capeCol);
+      P(W * 0.95, -0.15, capeH0), P(-W * 0.95, -0.15, capeH0), capeCol);
 
     return { verts: new Float32Array(V), cols: new Float32Array(C), count: V.length / 3 };
   }
@@ -3421,7 +4404,7 @@ export async function boot(assets) {
       {
         const ts = document.getElementById("timeSlider");
         if (ts && document.activeElement !== ts && !dragSlider
-            && Math.abs(+ts.value - state.hour) > 0.004) ts.value = state.hour;
+          && Math.abs(+ts.value - state.hour) > 0.004) ts.value = state.hour;
       }
       syncClockLabels();
 
@@ -3535,11 +4518,44 @@ export async function boot(assets) {
           // last frame's camera: the physics runs before the view is built,
           // and at a second and a half between top-ups it makes no odds
           const c0 = state.camXZ || here;
-          roadTraffic.closeTraffic = !!((state.person && state.person.active) || (state.car && state.car.active));
+          roadTraffic.closeTraffic = !!((state.person && state.person.active) || (state.car && state.car.active) || state.fly || (state.drone && state.drone.active));
           roadTraffic.populate(c0[0], c0[1], Math.max(1200, (state.carReach || 0) + 300));
           roadRepop = 1.5;
         }
+        if (roadTraffic) {
+          const c0 = state.camXZ || here;
+          const tramObs = trams ? trams.activeObstacles(state.hour * 3600, c0[0], c0[1], 450) : [];
+          if (state.car && state.car.active) tramObs.push({ x: state.car.x, y: state.car.y, n: state.car.n, r: 2.6 });
+          roadTraffic.obstacles = tramObs.length ? tramObs : null;
+        }
         roadTraffic.step(Math.min(dt, 0.4), closed);
+        // Moving trams physically shove blocking AI cars/vehicles off the tracks instead of ghosting through
+        if (trams && trams.activeBodies && roadTraffic) {
+          const c0 = state.camXZ || here;
+          const bodies = trams.activeBodies(state.hour * 3600, c0[0], c0[1], 240, state.tram);
+          for (const tb of bodies) {
+            if (tb.mode !== "tram" || tb.v < 1.2) continue;
+            for (const v of roadTraffic.vehicles) {
+              if (v.blast || v.gone) continue;
+              const q = v._pos || roadTraffic.place(v);
+              if (Math.hypot(q.x - tb.x, q.z - tb.n) > tb.hl + v.type.len * 0.5 + 3) continue;
+              const qy = roadTraffic.surfaceAt ? roadTraffic.surfaceAt(q.x, q.z) : demAt(q.x, q.z);
+              if (isFinite(qy) && Math.abs(qy - tb.y) > 2.8) continue;
+              const dx = q.x - tb.x, dn = q.z - tb.n;
+              const rx = -tb.fn, rn = tb.fx;
+              const along = dx * tb.fx + dn * tb.fn, side = dx * rx + dn * rn;
+              const pad = Math.min(2.2, v.type.wid * 0.45);
+              if (Math.abs(along) < tb.hl + pad && Math.abs(side) < tb.hw + pad) {
+                const sd = side >= 0 ? 1 : -1;
+                const kick = Math.max(7.5, tb.v * 1.15);
+                roadTraffic.shove(v, tb.fx * kick * 0.55 + rx * sd * kick * 0.9, tb.fn * kick * 0.55 + rn * sd * kick * 0.9, 2.8, sd * 4.5);
+                for (let k = 0; k < 5; k++) {
+                  vfx.spawn(2, q.x, tb.y + 0.8, -q.z, (Math.random() - 0.5) * 9, 2 + Math.random() * 4, (Math.random() - 0.5) * 9, 0.25, 0.04, 0.4, 2900);
+                }
+              }
+            }
+          }
+        }
         riverTraffic.step(Math.min(dt, 2.0));
       }
       // how are we doing against the booked path?
@@ -3551,7 +4567,7 @@ export async function boot(assets) {
           if ((c[0] * 1000 - driver.m) * route.dir > 0) break;
           const lateSeconds = clock - (c[1] + (state.pathOffset || 0));
           state.lateness = lateSeconds;
-          
+
           if (c[3] && state.run) {
             const st = route.stops.find(x => Math.abs(x.km - c[0]) < 0.25);
             if (st) state.run.onCall(st.name, lateSeconds);
@@ -3594,7 +4610,7 @@ export async function boot(assets) {
       // the read-outs on the panel would otherwise sit at their old values
       if (window.__syncClock) window.__syncClock();
     }
-    
+
     // camera modes
     if (state.camMode === "orbit") {
       state.follow = true;
@@ -3657,9 +4673,9 @@ export async function boot(assets) {
     // your own train, looking out sideways. The train is drawn around you
     // with its glass left out (buildTrains hollow), so the windows are real.
     const seated = state.passenger && state.followIdx < 0 && !state.follow && !state.fly
-                   && !(state.plane && state.plane.active)
-                   && !(state.drone && state.drone.active) && state.followCarIdx < 0
-                   && state.followShipIdx < 0 && !state.tram;
+      && !(state.plane && state.plane.active)
+      && !(state.drone && state.drone.active) && state.followCarIdx < 0
+      && state.followShipIdx < 0 && !state.tram;
     if (seated) {
       const ps = state.passenger;
       // per stock: the KISS seats you upstairs; a FLIRT or an EC coach is
@@ -3680,8 +4696,8 @@ export async function boot(assets) {
     const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
     let fwd = state.fly
       ? norm([Math.sin(state.yaw), state.pitch, -Math.cos(state.yaw)])
-      : norm([fwdBase[0]*cy - fwdBase[2]*sy, state.pitch,
-              fwdBase[0]*sy + fwdBase[2]*cy]);
+      : norm([fwdBase[0] * cy - fwdBase[2] * sy, state.pitch,
+      fwdBase[0] * sy + fwdBase[2] * cy]);
     let camEye = eye;
     let camRoll = 0;          // the view's bank (radians; + = right side down): the plane's
     // Zoom is two different things and only one of them was implemented. In
@@ -3699,7 +4715,6 @@ export async function boot(assets) {
     // (the car marks itself as an obstacle for trains and traffic each
     // frame it is out; nothing is left behind once it is put away)
     traffic.obstacleM = null;
-    if (roadTraffic) roadTraffic.obstacles = null;
     // photo mode's orbit: the free camera kept at its distance from the point
     // in focus, looking at it; the mouse turns it round, the wheel closes in
     if (state.photo && state.photo.orbit && state.fly) {
@@ -3715,92 +4730,15 @@ export async function boot(assets) {
       const gy = ((carSurf ? carSurf(p.x, p.n, p.y).y : demAt(p.x, p.n)) || 105) + craterDipAt(p.x, p.n);
       const isHero = p.heroAbilities !== false;
 
-      const triggerHeroShockwave = (pX, pY, pN, power = 1.0) => {
-        // 1. Physical ground crater deforming streets & structures in shaders
-        addCrater(pX, -pN, 16 * power, 2.5 * power);
-
-        // 2. High-energy expanding ground flash ring & electric blackbody sparks — ZERO blinding brown smoke!
-        for (let i = 0; i < 36; i++) {
-          const ang = i * Math.PI / 18;
-          const spd = (30 + Math.random() * 20) * power;
-          // Expanding ground spark ring
-          vfx.spawn(2, pX, pY + 0.25, -pN, Math.cos(ang) * spd, 3 + Math.random() * 7, Math.sin(ang) * spd, 0.45 * power, 0.06, 0.75, 3800, -18);
-          // Ground flash fire ring (short 0.35s life)
-          vfx.spawn(1, pX, pY + 0.35, -pN, Math.cos(ang) * spd * 0.7, 3 + Math.random() * 4, Math.sin(ang) * spd * 0.7, 2.0 * power, 0.2, 0.35, 3400);
-        }
-        state.shake = Math.min(1.5, 1.1 * power);
-        if (sound && sound.boom) sound.boom(32 * power);
-
-        // 3. Launch nearby vehicles with violent ballistic trajectory & localized car flashes!
-        const rt = roadTraffic;
-        if (rt && rt.vehicles) {
-          const blastRadius = 90 * power;
-          for (const v of rt.vehicles) {
-            const q = rt.place(v);
-            const dx = q.x - pX;
-            const dz = q.z - pN;
-            const dist = Math.hypot(dx, dz);
-            if (dist < blastRadius) {
-              const factor = Math.max(0.3, 1 - dist / blastRadius);
-              const dirX = dist > 0.1 ? dx / dist : (Math.random() - 0.5) * 2;
-              const dirZ = dist > 0.1 ? dz / dist : (Math.random() - 0.5) * 2;
-              const curY = v.blast ? v.blast.y : (roadSurface ? roadSurface(q.x, q.z) : demAt(q.x, q.z) + 0.4);
-              v.blast = {
-                x: q.x, y: curY + 0.5, z: q.z,
-                vx: dirX * (32 + Math.random() * 24) * factor,
-                vy: (24 + Math.random() * 18) * factor + 12,
-                vz: dirZ * (32 + Math.random() * 24) * factor,
-                spin: (Math.random() - 0.5) * 22,
-                rot: 0,
-                life: 6.0
-              };
-              v.free = null;
-              v.wrecked = true;
-              // Snappy localized car explosion flash (no lingering smoke)
-              for (let k = 0; k < 12; k++) {
-                const ca = Math.random() * 6.28;
-                const cv_ = 8 + Math.random() * 14;
-                vfx.spawn(2, q.x, curY + 1.2, -q.z, Math.cos(ca) * cv_, 4 + Math.random() * 8, Math.sin(ca) * cv_, 0.3, 0.05, 0.6, 3200, -14);
-              }
-              vfx.spawn(1, q.x, curY + 1.0, -q.z, (Math.random() - 0.5) * 4, 3, (Math.random() - 0.5) * 4, 2.2, 0.4, 0.4, 3600);
-            }
-          }
-        }
-
-        // 3b. Trains within reach are thrown off the track (wreck.js)
-        blastTrains(pX, pN, 60 * power, power);
-
-        // 4. Shove nearby pedestrians back
-        if (typeof pplStand !== "undefined" && pplStand) {
-          for (let i = 0; i < pplStand.length; i += 12) {
-            const px_ = pplStand[i], pz_ = -pplStand[i + 2];
-            const dx = px_ - pX, dz = pz_ - pN;
-            const dist = Math.hypot(dx, dz);
-            if (dist < 50 * power && dist > 0.1) {
-              const push = (50 * power - dist) * 0.45;
-              pplStand[i] += (dx / dist) * push;
-              pplStand[i + 2] -= (dz / dist) * push;
-            }
-          }
-        }
-
-        state.messages = state.messages || [];
-        state.messages.push({
-          text: tt("💥 Hancock Szupererő Robbanás!", "💥 Hancock Super Shockwave Blast!"),
-          t: 2.5, tone: "warn"
-        });
-      };
-
       if (!state.paused) {
         // on a moving train's roof: carried along with it first
         if (p.ride && traffic.trains.includes(p.ride.t)) {
           const q = trainPoint(p.ride.t, p.ride.k);
           if (q) { p.x = q.x + q.nx * p.ride.lat; p.n = q.n + q.nn * p.ride.lat; }
         }
-        const isHero = p.heroAbilities !== false;
         if (p.triggerBlast && isHero) {
           p.triggerBlast = false;
-          triggerHeroShockwave(p.x, p.y, p.n, 1.25);
+          triggerDestructionImpact(p.x, p.y, p.n, 1.25);
         }
         const yaw = state.yaw || 0;
         const cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -3859,7 +4797,7 @@ export async function boot(assets) {
               p.v[1] = Math.max(-85, (p.v[1] || 0) - (sprint ? 65 : 36) * dtReal);
               if (Math.random() < 0.35) {
                 vfx.spawn(1, p.x + (Math.random() - 0.5) * 1.5, p.y + 0.8, -p.n + (Math.random() - 0.5) * 1.5,
-                          (Math.random() - 0.5) * 4, 10, (Math.random() - 0.5) * 4, 0.6, 1.2, 0.3, 0, 0);
+                  (Math.random() - 0.5) * 4, 10, (Math.random() - 0.5) * 4, 0.6, 1.2, 0.3, 0, 0);
               }
             }
           }
@@ -3899,7 +4837,7 @@ export async function boot(assets) {
             p.y += Math.sin(p.hoverBob) * 0.35 * dtReal; // Gentle floating bob
             if (Math.random() < 0.25) {
               vfx.spawn(2, p.x + (Math.random() - 0.5) * 0.8, p.y + 0.1, -p.n + (Math.random() - 0.5) * 0.8,
-                        (Math.random() - 0.5) * 0.6, -1.8, (Math.random() - 0.5) * 0.6, 0.22, 0.04, 0.45, 2900);
+                (Math.random() - 0.5) * 0.6, -1.8, (Math.random() - 0.5) * 0.6, 0.22, 0.04, 0.45, 2900);
             }
           }
 
@@ -3977,6 +4915,56 @@ export async function boot(assets) {
           }
         }
 
+        // Solid collision for Hero / Person against trams, scheduled buses & AI road vehicles
+        if (trams && trams.activeBodies) {
+          const bodies = trams.activeBodies(state.hour * 3600, p.x, p.n, 60, state.tram);
+          for (const tb of bodies) {
+            if (p.y > tb.y + 3.05 || p.y + 1.8 < tb.y) continue;
+            const dx = p.x - tb.x, dn = p.n - tb.n;
+            const rx = -tb.fn, rn = tb.fx;
+            const along = dx * tb.fx + dn * tb.fn, side = dx * rx + dn * rn;
+            const limA = tb.hl + 0.36, limS = tb.hw + 0.36;
+            if (Math.abs(along) < limA && Math.abs(side) < limS) {
+              const penA = limA - Math.abs(along), penS = limS - Math.abs(side);
+              const sgnA = along >= 0 ? 1 : -1, sgnS = side >= 0 ? 1 : -1;
+              if (penA < penS) { p.x += tb.fx * penA * sgnA; p.n += tb.fn * penA * sgnA; }
+              else { p.x += rx * penS * sgnS; p.n += rn * penS * sgnS; }
+              if (tb.v > 2.0) {
+                const k = Math.min(8, tb.v * 0.55);
+                p.x += rx * sgnS * k * 0.25 + tb.fx * k * 0.15;
+                p.n += rn * sgnS * k * 0.25 + tb.fn * k * 0.15;
+                p.v[1] = Math.max(p.v[1] || 0, 5.0);
+                p.onGround = false;
+                state.shake = Math.max(state.shake || 0, 0.35);
+                for (let j = 0; j < 4; j++) vfx.spawn(2, p.x, p.y + 0.8, -p.n, (Math.random() - 0.5) * 6, 3, (Math.random() - 0.5) * 6, 0.2, 0.04, 0.3, 2900);
+              }
+            }
+          }
+        }
+        if (roadTraffic) {
+          for (const v of roadTraffic.vehicles) {
+            if (v.gone) continue;
+            const q = v._pos || roadTraffic.place(v);
+            if (Math.hypot(p.x - q.x, p.n - q.z) > v.type.len * 0.6 + 2.0) continue;
+            const qy = v.blast ? v.blast.y : (roadTraffic.surfaceAt ? roadTraffic.surfaceAt(q.x, q.z) : demAt(q.x, q.z));
+            if (isFinite(qy) && (p.y > qy + v.type.hi * 0.9 || p.y + 1.8 < qy)) continue;
+            const dx = p.x - q.x, dn = p.n - q.z;
+            const rx = -q.fz, rn = q.fx;
+            const along = dx * q.fx + dn * q.fz, side = dx * rx + dn * rn;
+            const limA = v.type.len * 0.5 + 0.35, limS = v.type.wid * 0.5 + 0.35;
+            if (Math.abs(along) < limA && Math.abs(side) < limS) {
+              const sgnS = side >= 0 ? 1 : -1;
+              if (isHero && sprint && !v.blast && v.type.mass < 20) {
+                roadTraffic.shove(v, q.fx * 4 + (p.x - q.x) * 3, q.fz * 4 + (p.n - q.z) * 3, 2.4, sgnS * 4);
+              } else {
+                const penA = limA - Math.abs(along), penS = limS - Math.abs(side);
+                if (penA < penS) { const sgnA = along >= 0 ? 1 : -1; p.x += q.fx * penA * sgnA; p.n += q.fz * penA * sgnA; }
+                else { p.x += rx * penS * sgnS; p.n += rn * penS * sgnS; }
+              }
+            }
+          }
+        }
+
         // Riding on a train's roof: you go with the train, can walk along it,
         // and jump or walk off. (It used to snap you to the nearest 10 m track
         // point every frame within 2 m of roof height, so once caught — and a
@@ -4010,23 +4998,33 @@ export async function boot(assets) {
       const car = state.car;
       if (!state.paused) {
         if (car.wreck > 0) { car.wreck -= dtReal; car.v *= Math.max(0, 1 - dtReal * 3); }
-        else stepCar(car, keys, dtReal, (x, y) => carSurf(x, y, car.y));
+        else stepCar(car, keys, dtReal, (x, y) => carSurf(x, y, car.groundY ?? car.y), solids);
         carWorld(car);
       }
+      const veh = PLAYER_VEHICLES[car.vehIdx || 0] || PLAYER_VEHICLES[0];
       const fx = Math.sin(car.yaw), fz = -Math.cos(car.yaw);
       if (car.cockpit) {
-        camEye = [car.x + fx * 0.2 - fz * 0.35, car.y + 1.25, -car.n + fz * 0.2 + fx * 0.35];
+        camEye = [car.x + fx * 0.2 - fz * 0.35, car.y + (veh.camHeight || 1.25), -car.n + fz * 0.2 + fx * 0.35];
         const yawL = car.yaw + (state.yaw || 0) * 0.0;
         fwd = norm([Math.sin(yawL), (state.pitch || 0) - 0.05 + Math.sin(car.pitch), -Math.cos(yawL)]);
       } else {
-        // chase camera, and the mouse orbits it round the car
-        const back = 8.5 / Math.max(0.4, state.zoom || 1);
-        const a = car.yaw + (state.yaw || 0), el = Math.max(-0.05, Math.min(1.35, 0.33 - (state.pitch || 0)));
+        // Smoothly damped chase camera without snapping
+        if (car.camYaw === undefined) car.camYaw = car.yaw;
+        else {
+          let dy = car.yaw - car.camYaw;
+          while (dy > Math.PI) dy -= 2 * Math.PI;
+          while (dy < -Math.PI) dy += 2 * Math.PI;
+          car.camYaw += dy * Math.min(1, dtReal * 5.0);
+        }
+        const back = (veh.camDist || 8.5) / Math.max(0.4, state.zoom || 1);
+        const a = car.camYaw + (state.yaw || 0);
+        const el = Math.max(-0.05, Math.min(1.35, 0.33 - (state.pitch || 0)));
         const ox = Math.sin(a), oz = -Math.cos(a);
-        camEye = [car.x - ox * back * Math.cos(el), car.y + 1.2 + back * Math.sin(el), -car.n - oz * back * Math.cos(el)];
+        camEye = [car.x - ox * back * Math.cos(el), car.y + (veh.camHeight || 1.2) + back * Math.sin(el), -car.n - oz * back * Math.cos(el)];
         const gy = demAt(camEye[0], -camEye[2]);
         if (isFinite(gy) && camEye[1] < gy + 1.2) camEye[1] = gy + 1.2;
-        fwd = norm(sub([car.x + ox * 2, car.y + 1.0, -car.n + oz * 2], camEye));
+        const lead = Math.min(5.5, Math.max(0, car.v * 0.14));
+        fwd = norm(sub([car.x + ox * 1.5 + fx * lead, car.y + (veh.camHeight || 1.0), -car.n + oz * 1.5 + fz * lead], camEye));
       }
       if (car.shake > 0) {
         const k = car.shake * 0.35;
@@ -4036,24 +5034,23 @@ export async function boot(assets) {
     // ---- your own plane (aircraft.js): chase camera, or the cockpit on C
     else if (state.plane && state.plane.active && !state.photo) {
       const pl = state.plane;
-      const nose = stepPlane(pl, keys, dtReal, demAt, (x, n) => solids.topAt(x, n));
+      const nose = stepPlane(pl, keys, dtReal, demAt, (x, n) =>
+        blastAtCpu(x, n) > 0.5 ? demAt(x, n) + craterDipAt(x, n) : solids.topAt(x, n));
       if (pl.crashes !== pl.crashSeen) {
         pl.crashSeen = pl.crashes;
-        if (pl.crashes) { state.messages = state.messages || [];
+        if (pl.crashes) {
+          state.messages = state.messages || [];
           state.messages.push({ text: `${pl.crashWhy || "Lezuhantál"} — újra a levegőben`, t: 4, tone: "bad" });
-          // the boom: a fireball and sparks where it hit, a wreck that burns
-          // and smokes for half a minute, and for the 2.5 s before the
-          // restart the camera stays on it (it used to cut straight to 400 m up)
+          // the boom: Hancock-scale crater, building collapse, vehicle/train shockwave + burning wreck
           if (pl.crashAt) {
             const [cx, cy, cz] = pl.crashAt, h = pl.crashHeading || [0, -1];
-            vfx.explode(cx, cy, cz, pl.type === "gripen" ? 3.2 : 2.2);   // (1.0 was "minuscule")
-            vfx.burn(cx, cy, cz, 30);
+            const speedMul = Math.max(0.85, Math.min(1.65, (pl.crashSpeed || 55) / 55));
+            const massMul = pl.type === "gripen" ? 1.35 : pl.type === "heli" ? 0.90 : 1.05;
+            triggerDestructionImpact(cx, cy, -cz, speedMul * massMul, { planeCrash: true });
             let e = [cx - h[0] * 70 + h[1] * 25, cy + 28, cz - h[1] * 70 - h[0] * 25];
             const g0 = demAt(e[0], -e[2]);
             if (isFinite(g0) && e[1] < g0 + 12) e[1] = g0 + 12;
             pl.crashCam = e;
-            state.shake = 0.8;
-            if (sound.boom) sound.boom(Math.hypot(e[0] - cx, e[1] - cy, e[2] - cz));
           }
         }
       }
@@ -4062,8 +5059,8 @@ export async function boot(assets) {
         for (let i = 0; i < 6; i++) {
           const b = 6.6 + Math.random() * 0.6, jet = 25 + Math.random() * 20;
           vfx.spawn(1, pl.p[0] - nose[0] * b, pl.p[1] - nose[1] * b, pl.p[2] - nose[2] * b,
-                    pl.vel[0] - nose[0] * jet, pl.vel[1] - nose[1] * jet, pl.vel[2] - nose[2] * jet,
-                    1.3, 0.45, 0.08 + Math.random() * 0.07, 3900, 0);
+            pl.vel[0] - nose[0] * jet, pl.vel[1] - nose[1] * jet, pl.vel[2] - nose[2] * jet,
+            1.3, 0.45, 0.08 + Math.random() * 0.07, 3900, 0);
         }
       }
       // vapour off the wingtips in a hard, fast pull (the nose swinging
@@ -4086,9 +5083,9 @@ export async function boot(assets) {
           for (const sg of [-1, 1]) for (let i = 0; i < 3; i++) {
             const back = wingBack + i * 0.5;
             vfx.spawn(4, pl.p[0] + rt[0] * span * sg + up[0] * wingUp - nose[0] * back,
-                      pl.p[1] + rt[1] * span * sg + up[1] * wingUp - nose[1] * back,
-                      pl.p[2] + rt[2] * span * sg + up[2] * wingUp - nose[2] * back,
-                      0, 0, 0, 0.45 + k * 0.4, 1.8 + 1.6 * k, 0.6 + 0.5 * k, 0, 0);
+              pl.p[1] + rt[1] * span * sg + up[1] * wingUp - nose[1] * back,
+              pl.p[2] + rt[2] * span * sg + up[2] * wingUp - nose[2] * back,
+              0, 0, 0, 0.45 + k * 0.4, 1.8 + 1.6 * k, 0.6 + 0.5 * k, 0, 0);
           }
         }
       }
@@ -4202,9 +5199,10 @@ export async function boot(assets) {
             } else {
               const thr = T.throttle || 0;
               const brk = T.brake || 0;
-              // Acceleration up to 50 km/h (13.8 m/s)
-              const targetAcc = thr * 1.25 - brk * 1.65 - (T.v > 0.1 ? 0.08 : 0);
-              T.v = Math.max(0, Math.min(13.8, T.v + targetAcc * dtReal));
+              // Acceleration up to 50 km/h surface or 75 km/h underground metro
+              const maxV = r.mode === "metro" ? 21.0 : 13.8;
+              const targetAcc = thr * (r.mode === "metro" ? 1.85 : 1.25) - brk * (r.mode === "metro" ? 2.1 : 1.65) - (T.v > 0.1 ? 0.08 : 0);
+              T.v = Math.max(0, Math.min(maxV, T.v + targetAcc * dtReal));
               T.s += T.v * dtReal;
               if (T.s >= r.len) {
                 T.s = 0;
@@ -4220,7 +5218,8 @@ export async function boot(assets) {
             front = trams.sAt(r, Math.max(0, age));
             const prevFront = T.s != null ? T.s : front;
             T.v = Math.max(0, (front - prevFront) / Math.max(0.001, dtReal));
-            if (T.v > 15) T.v = 9.0;
+            const maxSpd = r.mode === "metro" ? 26 : 16;
+            if (T.v > maxSpd) T.v = r.mode === "metro" ? 17.5 : 9.0;
             T.s = front;
             const stops = r.stopList || [];
             let dwelling = false;
@@ -4240,7 +5239,25 @@ export async function boot(assets) {
         const at = norm([q.fx, 0, -q.fn]);
         const yaw0 = Math.atan2(at[0], -at[2]) + (state.yaw || 0);
         const pitch = Math.max(-1.3, Math.min(1.3, state.pitch || 0));
-        if (T.out) {
+        if (r.mode === "metro") {
+          const totalL = (r.model?.[0] || 4) * ((r.model?.[1] || 13) + (r.model?.[2] || 0.3));
+          const headPt = trams.at(r, Math.max(0.5, front - 2.0));
+          const tailPt = trams.at(r, Math.max(0.5, front - totalL + 3.0));
+          if (T.out) {
+            const ahead = front + 16.0 < r.len - 2.0;
+            const cDist = ahead ? front + (r.ref === "M1" ? 13.5 : 17.5) : Math.max(0.5, front - totalL - 11.0);
+            const cq = trams.at(r, cDist);
+            // Offset camera slightly toward center island platform on M2/M4 for a crisp 3/4 view of train + platform
+            const latSign = r.ref === "M1" ? 0.35 : (T.ri % 2 === 0 ? -1.45 : 1.45);
+            const tPt = ahead ? headPt : tailPt;
+            const tgt = [tPt.x, tPt.y + 1.55, -tPt.n];
+            camEye = [cq.x + (-cq.fn) * latSign, cq.y + (r.ref === "M1" ? 2.45 : 3.25), -(cq.n + cq.fx * latSign)];
+            fwd = norm(sub(tgt, camEye));
+          } else {
+            camEye = [headPt.x + headPt.fx * 1.1, headPt.y + (r.ref === "M1" ? 1.95 : 2.35), -(headPt.n + headPt.fn * 1.1)];
+            fwd = norm([Math.sin(yaw0) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw0) * Math.cos(pitch)]);
+          }
+        } else if (T.out) {
           const tgt = [q.x, q.y + 1.8, -q.n];
           for (let dist = 38 / dolly; dist > 7; dist *= 0.8) {
             camEye = add(tgt, [-Math.sin(yaw0) * Math.cos(pitch) * dist, 9 / dolly + Math.sin(pitch) * dist, Math.cos(yaw0) * Math.cos(pitch) * dist]);
@@ -4249,7 +5266,7 @@ export async function boot(assets) {
           }
           fwd = norm(sub(tgt, camEye));
         } else {
-          camEye = [q.x + q.fx * 0.9, q.y + 2.25, -(q.n + q.fn * 0.9)];
+          camEye = [q.x + q.fx * 0.9, q.y + 2.48, -(q.n + q.fn * 0.9)];
           fwd = norm([Math.sin(yaw0) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw0) * Math.cos(pitch)]);
         }
 
@@ -4324,9 +5341,9 @@ export async function boot(assets) {
       const boost = k("ShiftLeft") || k("ShiftRight") ? 6.0 : 1.0;
       const sp = f.speed * boost * dtReal;
       const right = [Math.cos(Math.atan2(fwd[0], fwd[2])), 0,
-                     -Math.sin(Math.atan2(fwd[0], fwd[2]))];
+      -Math.sin(Math.atan2(fwd[0], fwd[2]))];
       const rt = norm([fwd[2], 0, -fwd[0]]);
-      if (k("KeyW") || k("ArrowUp"))   { f.p = add(f.p, scale(fwd, sp)); }
+      if (k("KeyW") || k("ArrowUp")) { f.p = add(f.p, scale(fwd, sp)); }
       if (k("KeyS") || k("ArrowDown")) { f.p = add(f.p, scale(fwd, -sp)); }
       if (k("KeyA")) f.p = add(f.p, scale(rt, -sp));
       if (k("KeyD")) f.p = add(f.p, scale(rt, sp));
@@ -4397,7 +5414,7 @@ export async function boot(assets) {
     // 1.2 m near plane
     const nearZ = seated ? 0.12 : 1.2;
     const proj = M4.perspective(state.fov / lensZoom * Math.PI / 180,
-                                RES.w / RES.h, nearZ, 62000);
+      RES.w / RES.h, nearZ, 62000);
     const vp = M4.mul(proj, view);
     const invVP = M4.invert(vp);
     // The sky works out each pixel's ray as the far point minus the near
@@ -4428,7 +5445,7 @@ export async function boot(assets) {
     }
     const wx = state.front
       ? weatherAt(state.front, state.wxId, state.wxInt, state.day,
-                  state.cloudType || null, driver.m)
+        state.cloudType || null, driver.m)
       : resolveWeather(state.wxId, state.wxInt, state.day, state.cloudType || null);
     const decks = weatherDecks(wx);
     // wipers on their own until the driver touches the switch
@@ -4444,8 +5461,10 @@ export async function boot(assets) {
         const km = 0.4 + Math.random() * Math.random() * 14;
         const n = 1 + (Math.random() * 3 | 0);
         for (let i = 0; i < n; i++)
-          state.flashPulses.push({ t: -i * (0.04 + Math.random() * 0.09),
-                                   a: 0.55 + Math.random() * 0.45 });
+          state.flashPulses.push({
+            t: -i * (0.04 + Math.random() * 0.09),
+            a: 0.55 + Math.random() * 0.45
+          });
         state.strike = { km, at: 0 };
         if (state.sound && soundArmed && state.speedMul <= 2) {
           const id = setTimeout(() => sound.thunder(km), km / 0.343 * 1000);
@@ -4465,7 +5484,7 @@ export async function boot(assets) {
       {
         const tv0 = route.tangent(driver.m);
         const v0 = precipVelocity(wx, [tv0[0] * route.dir * driver.v, 0,
-                                       -tv0[1] * route.dir * driver.v]);
+        -tv0[1] * route.dir * driver.v]);
         const box = PRECIP_BOX * 2, dts = dtReal * Math.min(state.speedMul, 4);
         for (let i = 0; i < 3; i++)
           state.precipOff[i] = ((state.precipOff[i] + v0[i] * dts) % box + box) % box;
@@ -4488,15 +5507,15 @@ export async function boot(assets) {
     const lift = Math.min(1.2, wx.gloom * 0.95 + wx.snow * 0.45);
     // wet rail, and worse with snow or ice on it
     driver.adhesion = 1 - wx.wet * 0.22 - wx.snow * 0.30
-                        - (wx.precip.kind === 6 ? 0.22 : 0);
+      - (wx.precip.kind === 6 ? 0.22 : 0);
     // the driven train's headlight, on after dark or in anything murky
     const lampPower = state.lights === 0 ? 0
       : Math.max(0, Math.min(1, (0.14 - sp.alt) / 0.22))
-        * 0.75 + Math.min(0.55, wx.gloom * 0.6);
+      * 0.75 + Math.min(0.55, wx.gloom * 0.6);
     const lampPt = route.at(driver.m);
     const lampTan = route.tangent(driver.m);
     const lamp = [lampPt[0], lampPt[2] + 2.6, -lampPt[1],
-                  Math.min(1, lampPower * (state.lights === 2 ? 1.35 : 1))];
+    Math.min(1, lampPower * (state.lights === 2 ? 1.35 : 1))];
     const lampDir = norm([lampTan[0] * route.dir, -0.055, -lampTan[1] * route.dir]);
     // Cloud shadow only means anything while there is a beam to interrupt.
     // Under a closed base everything is already in shadow and adding more
@@ -4505,17 +5524,24 @@ export async function boot(assets) {
     // punching holes in a sunny day; the sky still lights what is under it.
     const cloudShadow = 0.70 * Math.max(0, 1 - wx.gloom * 1.35);
     // the wind the train is actually driving into, along the rails
+    const wv = windVector(wx.wind.from);
+    const wind4 = [wv[0], wv[1], wx.wind.speed || 2.5, wx.wind.gust || 1.3];
     {
       const tw = route.tangent(driver.m);
       const fx = tw[0] * route.dir, fz = -tw[1] * route.dir;
-      const wv = windVector(wx.wind.from);
       driver.headwind = -(wv[0] * wx.wind.speed * fx + wv[1] * wx.wind.speed * fz);
     }
     const hazeMul = state.fog;
     const right = norm(cross(fwd, [0, 1, 0]));
+    const inMetroNow = !!(state.tram && trams && trams.routes[state.tram.ri]?.mode === "metro");
 
     // build the moving geometry once per frame, then draw it in both passes
-    {
+    if (inMetroNow) {
+      const night = Math.max(0, Math.min(1, (0.10 - sp.alt) / 0.20));
+      state.night = night;
+      if (trams && city) upload(tramDyn, trams.build(state.hour * 3600, camEye[0], -camEye[2], state.lite ? 1400 : 3000, night, state.tram));
+      else tramDyn.count = 0;
+    } else {
       const occ0 = traffic.occupied(1), occU0 = traffic.occupied(-1);
       // the lamps show what the trains obey: traffic.signalAspectAt
       const aspectOf0 = (m, dir) => traffic.signalAspectAt(m, dir, dir > 0 ? occ0 : occU0);
@@ -4526,12 +5552,31 @@ export async function boot(assets) {
       // has something to do
       const night = Math.max(0, Math.min(1, (0.10 - sp.alt) / 0.20));
       state.night = night;
-      if (!state.paused) air.step(dtReal * Math.min(state.speedMul, 4), camEye);
-      upload(airDyn, buildAircraft(air, state.plane, state.car && state.car.active && !carModels ? state.car : null));
+      if (!state.paused) {
+        air.step(dtReal * Math.min(state.speedMul, 4), camEye);
+        for (let i = knockedProps.length - 1; i >= 0; i--) {
+          const kp = knockedProps[i];
+          kp.vy -= 22 * dtReal;
+          kp.x += kp.vx * dtReal; kp.n += kp.vz * dtReal; kp.y += kp.vy * dtReal;
+          kp.pitch += kp.spin * dtReal; kp.roll += kp.spin * 0.65 * dtReal;
+          kp.life -= dtReal;
+          const ky = demAt(kp.x, kp.n) + 0.10;
+          if (isFinite(ky) && kp.y <= ky) {
+            kp.y = ky; kp.vy = Math.abs(kp.vy) * 0.30;
+            kp.vx *= 0.62; kp.vz *= 0.62; kp.spin *= 0.55;
+            if (kp.vy < 1.2) { kp.vy = 0; kp.landed = true; }
+          }
+          if (kp.landed) { const fk = Math.max(0, 1 - dtReal * 2.5); kp.vx *= fk; kp.vz *= fk; kp.spin *= fk; }
+          if (kp.life <= 0) knockedProps.splice(i, 1);
+        }
+      }
+      const carSpec = state.car && state.car.active ? (PLAYER_VEHICLES[state.car.vehIdx || 0] || PLAYER_VEHICLES[0]) : null;
+      const carProc = !!(state.car && state.car.active && !state.car.cockpit && (!carModels || (carSpec && carSpec.procedural)));
+      upload(airDyn, buildAircraft(air, state.plane, carProc ? state.car : null, knockedProps));
       if (dobogo && Math.hypot(dobogo.xy[0] - camEye[0], dobogo.xy[1] + camEye[2]) < 9000)
         upload(heartDyn, buildHeart(dobogo.xy[0], dobogo.ele + 34, -dobogo.xy[1], performance.now() * 0.001));
       else heartDyn.count = 0;
-      if (trams && city) upload(tramDyn, trams.build(state.hour * 3600, camEye[0], -camEye[2], state.lite ? 1400 : 3000, night));
+      if (trams && city) upload(tramDyn, trams.build(state.hour * 3600, camEye[0], -camEye[2], state.lite ? 1400 : 3000, night, state.tram));
       else tramDyn.count = 0;
       // (the lamps change every few seconds: rebuilt every 6th frame; on a
       // phone the walkers every 2nd, and fewer of them, nearer)
@@ -4541,8 +5586,8 @@ export async function boot(assets) {
       pplWalk.length = 0;
       if (!(roadTraffic && state.show.roads)) walkDyn.count = 0;
       else if (!state.lite || fN % 2 === 0) upload(walkDyn, buildWalkers(roadTraffic, camEye[0], -camEye[2], state.hour, roadSurface,
-                                                     !!(state.wx && state.wx.precip.kind && state.wx.precip.rate > 0.1), state.lite,
-                                                     people3d ? pplWalk : null));
+        !!(state.wx && state.wx.precip.kind && state.wx.precip.rate > 0.1), state.lite,
+        people3d ? pplWalk : null));
       if (kisvasut && Math.hypot(kisvasut.pts[0][0] - camEye[0], kisvasut.pts[0][1] + camEye[2]) < 16000)
         upload(kisDyn, kisvasut.train(state.hour * 3600));
       else kisDyn.count = 0;
@@ -4554,9 +5599,9 @@ export async function boot(assets) {
         }
       } else heroDyn.count = 0;
       upload(trainDyn, buildTrains(aiWrecks.length ? { trains: traffic.trains.concat(aiWrecks.map(a => a.t)) } : traffic, routeData.track_down,
-                                   routeData.track_up,
-                                   insideTrain ? playerTrain : null,
-                                   night, seated, trainSide));
+        routeData.track_up,
+        insideTrain ? playerTrain : null,
+        night, seated, trainSide));
       // The higher the camera, the further the cars have to go on. At rail
       // level 560 m is past the point of seeing them; from the free camera at
       // two hundred metres they were stopping in a visible circle.
@@ -4568,17 +5613,18 @@ export async function boot(assets) {
         const snowy = !!(state.wx && state.wx.precip.kind === 2) || (state.wx && state.wx.snow > 0.3);
         const rtm = state.show.roads
           ? buildRoadTraffic(roadTraffic, camEye[0], -camEye[2], demAt, state.night || 0, reach, roadSurface,
-                             carModels ? carModels.models : null, snowy)
+            carModels ? carModels.models : null, snowy)
           : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0 };
         upload(carDyn, rtm);
-        // your own car is one of the pack's models too (the red hatchback),
-        // not the box it used to be (owner, Oct 2026)
+        // your own car is one of the pack's models from PLAYER_VEHICLES (unless procedural transit/micromobility)
         if (carModels && state.car && state.car.active && !state.car.cockpit) {
-          const mi = carModels.models.findIndex(m => m.name === "Car 03");
+          const veh = PLAYER_VEHICLES[state.car.vehIdx || 0] || PLAYER_VEHICLES[0];
+          const mi = veh.procedural ? -1 : carModels.models.findIndex(m => m.name === veh.model);
           if (mi >= 0) {
             const inst = rtm.inst || (rtm.inst = carModels.models.map(() => []));
             const c = state.car, m = carModels.models[mi];
-            inst[mi].push(c.x, c.y + 0.05, -c.n, c.yaw, 4.1, m.skins[1] ?? m.skins[0], 0, 0);
+            const skin = (m.skins && m.skins.length) ? (m.skins[veh.skin % m.skins.length] ?? m.skins[0]) : 0;
+            inst[mi].push(c.x, c.y + 0.05, -c.n, c.yaw, veh.len || 4.1, skin, 0, 0);
           }
         }
         uploadModelInstances(rtm.inst);
@@ -4588,15 +5634,15 @@ export async function boot(assets) {
         state.pplHour = state.hour;
         pplStand.length = 0;
         upload(peopleDyn, buildPlatformPeople(routeData.stops, routeData.track_down,
-               routeData.track_up, demAt, state.hour, MAJOR,
-               !!(state.wx && state.wx.precip.kind && state.wx.precip.rate > 0.1), osmFor, null, people3d ? pplStand : null));
+          routeData.track_up, demAt, state.hour, MAJOR,
+          !!(state.wx && state.wx.precip.kind && state.wx.precip.rate > 0.1), osmFor, null, people3d ? pplStand : null));
       }
       uploadPeople(camEye[0], -camEye[2]);
       // and the street & platform lamps: rebuilt when darkness changes or camera moves
       const nightNow = state.night || 0;
       const camX = camEye[0], camZ = -camEye[2];
       if (state.lampNight === undefined || Math.abs(state.lampNight - nightNow) > 0.04
-          || !state.lampCam || Math.hypot(camX - state.lampCam[0], camZ - state.lampCam[1]) > 100) {
+        || !state.lampCam || Math.hypot(camX - state.lampCam[0], camZ - state.lampCam[1]) > 100) {
         state.lampNight = nightNow;
         state.lampCam = [camX, camZ];
         const nearLamps = gatherLampsNear(camX, camZ, 3200);
@@ -4611,11 +5657,11 @@ export async function boot(assets) {
           // the lower quality settings, which is what phones start on)
           .sort((a, b) => a[1] - b[1]).slice(0, (state.cityR || 3200) <= 1900 ? 12 : (state.cityR || 3200) <= 3200 ? 24 : 48);
         slArr.fill(0);
-        near.forEach(([l], i) => { slArr[i*3] = l[0]; slArr[i*3+1] = l[1]; slArr[i*3+2] = -l[2]; });
+        near.forEach(([l], i) => { slArr[i * 3] = l[0]; slArr[i * 3 + 1] = l[1]; slArr[i * 3 + 2] = -l[2]; });
         slN = near.length;
       }
       upload(shipDyn, buildRiverTraffic(riverTraffic, camEye[0], -camEye[2],
-                                        waterAt(-camEye[2]), state.night || 0));
+        waterAt(-camEye[2]), state.night || 0));
       upload(xingDyn, buildCrossings(
         routeData.crossings.filter(x => Math.abs(x.m - driver.m) < 2600),
         routeData.track_down, demAt, traffic.trains));
@@ -4623,187 +5669,234 @@ export async function boot(assets) {
 
     function drawWorld(vp, camEye, opts) {
       const refl = opts.reflect ? 1.0 : 0.0;
-    gl.clearColor(pal.horizon[0], pal.horizon[1], pal.horizon[2], 1);
+      const inMetro = !opts.reflect && !!(state.tram && trams && trams.routes[state.tram.ri]?.mode === "metro");
+      const shdOn = !opts.reflect && !inMetro && !!(shadowMap && shadowMap.active);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, shdOn ? shadowMap.tex : dummyTex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.clearColor(inMetro ? 0.02 : pal.horizon[0], inMetro ? 0.024 : pal.horizon[1], inMetro ? 0.03 : pal.horizon[2], 1);
       gl.clearDepth(1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
 
+      if (inMetro) {
+        gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.useProgram(pTrk.p);
+        setShadows(pTrk, false);
+        gl.uniformMatrix4fv(pTrk.u.uVP, false, vp);
+        gl.uniform3fv(pTrk.u.uEye, camEye);
+        gl.uniform3f(pTrk.u.uSunDir, 0.22, 0.88, 0.42);
+        gl.uniform3f(pTrk.u.uSunCol, 0.56, 0.54, 0.50);
+        gl.uniform3f(pTrk.u.uSkyCol, 0.58, 0.62, 0.68);
+        gl.uniform3f(pTrk.u.uFogCol, 0.025, 0.028, 0.036);
+        gl.uniform1f(pTrk.u.uFogDensity, 0.0085);
+        gl.uniform1f(pTrk.u.uDither, 1.0 / 220.0);
+        gl.uniform1f(pTrk.u.uSnow, 0.0);
+        gl.uniform1f(pTrk.u.uWet, 0.0);
+        gl.uniform1f(pTrk.u.uLift, 0.48);
+        gl.uniform4fv(pTrk.u.uCloudDeck, decks.a);
+        gl.uniform4fv(pTrk.u.uCloudShape, decks.aShape);
+        gl.uniform4fv(pTrk.u.uCloudWind, decks.wind);
+        gl.uniform1f(pTrk.u.uCloudT, state.wxT);
+        gl.uniform1f(pTrk.u.uCloudShadow, 1.0);
+        gl.uniform4f(pTrk.u.uLamp, camEye[0], camEye[1] + 0.25, camEye[2], 1.0);
+        gl.uniform3fv(pTrk.u.uLampDir, fwd);
+        setStreetLights(pTrk);
+        if (pTrk.u.uGround) gl.uniform1f(pTrk.u.uGround, 0);
+        if (pTrk.u.uRoad) gl.uniform1f(pTrk.u.uRoad, 0);
+        if (pTrk.u.uPull) gl.uniform1f(pTrk.u.uPull, 0.0);
+        if (metroUnderMesh.count) {
+          gl.bindVertexArray(metroUnderMesh.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, metroUnderMesh.count);
+        }
+        if (tramDyn.count) {
+          gl.bindVertexArray(tramDyn.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, tramDyn.count);
+        }
+        return;
+      }
+
       // sky
       if (state.show.sky) {
-      gl.useProgram(pSky.p);
-      gl.bindVertexArray(quadVao);
-      gl.uniformMatrix4fv(pSky.u.uInvVP, false, opts.skyInvVP);
-      gl.uniform3fv(pSky.u.uSunDir, sunDir);
-      gl.uniform3fv(pSky.u.uZenith, pal.zenith);
-      gl.uniform3fv(pSky.u.uHorizon, pal.horizon);
-      gl.uniform3fv(pSky.u.uGround, pal.ground);
-      gl.uniform3fv(pSky.u.uSunCol, pal.sun);
-      gl.uniform1f(pSky.u.uDither, 1.0 / 220.0);
-      gl.uniform1f(pSky.u.uTime, state.wxT);
-      gl.uniform4fv(pSky.u.uDeckA, decks.a);
-      gl.uniform4fv(pSky.u.uShapeA, decks.aShape);
-      gl.uniform4fv(pSky.u.uMoodA, decks.aMood);
-      gl.uniform4fv(pSky.u.uDeckB, decks.b);
-      gl.uniform4fv(pSky.u.uShapeB, decks.bShape);
-      gl.uniform4fv(pSky.u.uMoodB, decks.bMood);
-      gl.uniform4fv(pSky.u.uWind, decks.wind);
-      gl.uniform4fv(pSky.u.uAnvil, decks.anvil);
-      gl.uniform1f(pSky.u.uFlash, flash);
+        gl.useProgram(pSky.p);
+        gl.bindVertexArray(quadVao);
+        gl.uniformMatrix4fv(pSky.u.uInvVP, false, opts.skyInvVP);
+        gl.uniform3fv(pSky.u.uSunDir, sunDir);
+        gl.uniform3fv(pSky.u.uZenith, pal.zenith);
+        gl.uniform3fv(pSky.u.uHorizon, pal.horizon);
+        gl.uniform3fv(pSky.u.uGround, pal.ground);
+        gl.uniform3fv(pSky.u.uSunCol, pal.sun);
+        gl.uniform1f(pSky.u.uDither, 1.0 / 220.0);
+        gl.uniform1f(pSky.u.uTime, state.wxT);
+        gl.uniform4fv(pSky.u.uDeckA, decks.a);
+        gl.uniform4fv(pSky.u.uShapeA, decks.aShape);
+        gl.uniform4fv(pSky.u.uMoodA, decks.aMood);
+        gl.uniform4fv(pSky.u.uDeckB, decks.b);
+        gl.uniform4fv(pSky.u.uShapeB, decks.bShape);
+        gl.uniform4fv(pSky.u.uMoodB, decks.bMood);
+        gl.uniform4fv(pSky.u.uWind, decks.wind);
+        gl.uniform4fv(pSky.u.uAnvil, decks.anvil);
+        gl.uniform1f(pSky.u.uFlash, flash);
 
-      // 3D Moon position, phase & lunar illumination
-      const moonPhase = ((state.day % 29.53) / 29.53);
-      const moonAlt = -sp.alt + 0.18;
-      const moonAz = sp.az + Math.PI;
-      const moonDir = norm([Math.sin(moonAz)*Math.cos(moonAlt), Math.sin(moonAlt), -Math.cos(moonAz)*Math.cos(moonAlt)]);
-      const moonCol = [0.78, 0.88, 1.05];
-      gl.uniform3fv(pSky.u.uMoonDir, moonDir);
-      gl.uniform3fv(pSky.u.uMoonCol, moonCol);
-      gl.uniform1f(pSky.u.uMoonPhase, moonPhase);
+        // 3D Moon position, phase & lunar illumination
+        const moonPhase = ((state.day % 29.53) / 29.53);
+        const moonAlt = -sp.alt + 0.18;
+        const moonAz = sp.az + Math.PI;
+        const moonDir = norm([Math.sin(moonAz) * Math.cos(moonAlt), Math.sin(moonAlt), -Math.cos(moonAz) * Math.cos(moonAlt)]);
+        const moonCol = [0.78, 0.88, 1.05];
+        gl.uniform3fv(pSky.u.uMoonDir, moonDir);
+        gl.uniform3fv(pSky.u.uMoonCol, moonCol);
+        gl.uniform1f(pSky.u.uMoonPhase, moonPhase);
 
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
 
       // terrain rings
       if (state.show.terrain) {
-      gl.useProgram(pTer.p);
-      gl.uniformMatrix4fv(pTer.u.uVP, false, vp);
-      gl.uniform1f(pTer.u.uClipBelow, refl);
-      gl.uniform2f(pTer.u.uWaterAB, WA + (state.danube || 0), WB);
-      gl.uniform2f(pTer.u.uViewport, opts.reflect ? REFL.w : RES.w,
-                                     opts.reflect ? REFL.h : RES.h);
-      gl.uniform1i(pTer.u.uReflect, 4);
-      if (pTer.u.uDanube) gl.uniform1f(pTer.u.uDanube, state.danube || 0);
-      gl.uniform3fv(pTer.u.uEye, camEye);
-      gl.uniform3fv(pTer.u.uSunDir, sunDir);
-      gl.uniform3fv(pTer.u.uSunCol, pal.sun);
-      gl.uniform3fv(pTer.u.uSkyCol, pal.zenith);
-      gl.uniform3fv(pTer.u.uFogCol, pal.horizon);
-      gl.uniform1f(pTer.u.uFogDensity, pal.fog);
-      gl.uniform1f(pTer.u.uDither, 1.0 / 200.0);
-      gl.uniform4fv(pTer.u.uSeason, season4);
-      gl.uniform1f(pTer.u.uSnow, snowCover);
-      gl.uniform1f(pTer.u.uWet, wetGround);
-      gl.uniform1f(pTer.u.uLift, lift);
-      gl.uniform4fv(pTer.u.uCloudDeck, decks.a);
-      gl.uniform4fv(pTer.u.uCloudShape, decks.aShape);
-      gl.uniform4fv(pTer.u.uCloudWind, decks.wind);
-      gl.uniform1f(pTer.u.uCloudT, state.wxT);
-      gl.uniform1f(pTer.u.uCloudShadow, cloudShadow);
-      gl.uniform4fv(pTer.u.uLamp, lamp);
-      gl.uniform3fv(pTer.u.uLampDir, lampDir);
-      setStreetLights(pTer);
-      gl.uniform1f(pTer.u.uCorridorCut, 86.0);
-      gl.uniform1f(pTer.u.uTime, now * 0.001);
-      gl.uniform3fv(pTer.u.uEye, camEye);
-      gl.uniform2f(pTer.u.uWaterAB, WA + (state.danube || 0), WB);
-      gl.uniform2f(pTer.u.uNearSize, texNear.w, texNear.h);
-      gl.uniform2f(pTer.u.uFarSize, texFar.w, texFar.h);
-      gl.uniform2f(pTer.u.uNearStep, nearStep, nearStep);
-      gl.uniform2f(pTer.u.uFarStep, farStep, farStep);
-      gl.uniform2f(pTer.u.uFarOffset, farOffset[0], farOffset[1]);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texNear.tex);
-      gl.uniform1i(pTer.u.uHeightNear, 0);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texFar.tex);
-      gl.uniform1i(pTer.u.uHeightFar, 1);
-      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texCover.tex);
-      gl.uniform1i(pTer.u.uCover, 2);
-      gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D, lakeLevels.tex);
-      gl.uniform1i(pTer.u.uLake, 13);
-      gl.activeTexture(gl.TEXTURE0);
-      for (let i = rings.length - 1; i >= 0; i--) {
-        const r = rings[i];
-        const cell = (r.half * 2) / r.n;
-        const ox = Math.round(camEye[0] / cell) * cell;
-        const oz = Math.round(camEye[2] / cell) * cell;
-        gl.uniform2f(pTer.u.uOrigin, ox, oz);
-        gl.uniform1f(pTer.u.uHalf, r.half);
-        gl.uniform1f(pTer.u.uCell, cell);
-        gl.bindVertexArray(r.mesh.vao);
-        gl.drawElements(gl.TRIANGLES, r.mesh.count, r.mesh.type, 0);
-      }
-      // grass, flowers, reeds, ferns and pebbles within grassR of the camera
-      // (not in the reflection; SIM.state.grassR = 0 turns it off)
-      const grassR = grassRadius();
-      if (grass && !opts.reflect && grassR > 0 && state.show.veg) {
-        grass.draw(vp, camEye, grassR,
-          { near: texNear.tex, far: texFar.tex, cover: texCover.tex, nearW: texNear.w, nearH: texNear.h,
-            farW: texFar.w, farH: texFar.h, nearStep, farStep, farOffset },
-          { season: season4, day: state.day, cityBox: cityBoxLine, time: now * 0.001, snow: snowCover, sunDir, sunCol: pal.sun,
-            skyCol: pal.zenith, fogCol: pal.horizon, fog: pal.fog, lift, wet: wetGround });
-      }
+        gl.useProgram(pTer.p);
+        gl.uniformMatrix4fv(pTer.u.uVP, false, vp);
+        gl.uniform1f(pTer.u.uClipBelow, refl);
+        gl.uniform2f(pTer.u.uWaterAB, WA + (state.danube || 0), WB);
+        gl.uniform2f(pTer.u.uViewport, opts.reflect ? REFL.w : RES.w,
+          opts.reflect ? REFL.h : RES.h);
+        gl.uniform1i(pTer.u.uReflect, 4);
+        if (pTer.u.uDanube) gl.uniform1f(pTer.u.uDanube, state.danube || 0);
+        if (pTer.u.uFlowSpeed) gl.uniform1f(pTer.u.uFlowSpeed, state.waterSpeed ?? 1.0);
+        if (pTer.u.uWind) gl.uniform4fv(pTer.u.uWind, wind4);
+        if (pTer.u.uCityBox) gl.uniform4fv(pTer.u.uCityBox, cityBoxLine);
+        setShadows(pTer, shdOn);
+        gl.uniform3fv(pTer.u.uEye, camEye);
+        gl.uniform3fv(pTer.u.uSunDir, sunDir);
+        gl.uniform3fv(pTer.u.uSunCol, pal.sun);
+        gl.uniform3fv(pTer.u.uSkyCol, pal.zenith);
+        gl.uniform3fv(pTer.u.uFogCol, pal.horizon);
+        gl.uniform1f(pTer.u.uFogDensity, pal.fog);
+        gl.uniform1f(pTer.u.uDither, 1.0 / 200.0);
+        gl.uniform4fv(pTer.u.uSeason, season4);
+        gl.uniform1f(pTer.u.uSnow, snowCover);
+        gl.uniform1f(pTer.u.uWet, wetGround);
+        gl.uniform1f(pTer.u.uLift, lift);
+        gl.uniform4fv(pTer.u.uCloudDeck, decks.a);
+        gl.uniform4fv(pTer.u.uCloudShape, decks.aShape);
+        gl.uniform4fv(pTer.u.uCloudWind, decks.wind);
+        gl.uniform1f(pTer.u.uCloudT, state.wxT);
+        gl.uniform1f(pTer.u.uCloudShadow, cloudShadow);
+        gl.uniform4fv(pTer.u.uLamp, lamp);
+        gl.uniform3fv(pTer.u.uLampDir, lampDir);
+        setStreetLights(pTer);
+        gl.uniform1f(pTer.u.uCorridorCut, 86.0);
+        gl.uniform1f(pTer.u.uTime, now * 0.001);
+        gl.uniform3fv(pTer.u.uEye, camEye);
+        gl.uniform2f(pTer.u.uWaterAB, WA + (state.danube || 0), WB);
+        gl.uniform2f(pTer.u.uNearSize, texNear.w, texNear.h);
+        gl.uniform2f(pTer.u.uFarSize, texFar.w, texFar.h);
+        gl.uniform2f(pTer.u.uNearStep, nearStep, nearStep);
+        gl.uniform2f(pTer.u.uFarStep, farStep, farStep);
+        gl.uniform2f(pTer.u.uFarOffset, farOffset[0], farOffset[1]);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texNear.tex);
+        gl.uniform1i(pTer.u.uHeightNear, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texFar.tex);
+        gl.uniform1i(pTer.u.uHeightFar, 1);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texCover.tex);
+        gl.uniform1i(pTer.u.uCover, 2);
+        gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D, lakeLevels.tex);
+        gl.uniform1i(pTer.u.uLake, 13);
+        gl.activeTexture(gl.TEXTURE0);
+        for (let i = rings.length - 1; i >= 0; i--) {
+          const r = rings[i];
+          const cell = (r.half * 2) / r.n;
+          const ox = Math.round(camEye[0] / cell) * cell;
+          const oz = Math.round(camEye[2] / cell) * cell;
+          gl.uniform2f(pTer.u.uOrigin, ox, oz);
+          gl.uniform1f(pTer.u.uHalf, r.half);
+          gl.uniform1f(pTer.u.uCell, cell);
+          gl.bindVertexArray(r.mesh.vao);
+          gl.drawElements(gl.TRIANGLES, r.mesh.count, r.mesh.type, 0);
+        }
       }
 
       // track
       if (state.show.track) {
-      gl.useProgram(pTrk.p);
-      gl.uniformMatrix4fv(pTrk.u.uVP, false, vp);
-      gl.uniform3fv(pTrk.u.uEye, camEye);
-      gl.uniform3fv(pTrk.u.uSunDir, sunDir);
-      gl.uniform3fv(pTrk.u.uSunCol, pal.sun);
-      gl.uniform3fv(pTrk.u.uSkyCol, pal.zenith);
-      gl.uniform3fv(pTrk.u.uFogCol, pal.horizon);
-      gl.uniform1f(pTrk.u.uFogDensity, pal.fog);
-      gl.uniform1f(pTrk.u.uDither, 1.0 / 220.0);
-      gl.uniform1f(pTrk.u.uSnow, snowCover);
-      gl.uniform1f(pTrk.u.uWet, wetGround);
-      gl.uniform1f(pTrk.u.uLift, lift);
-      gl.uniform4fv(pTrk.u.uCloudDeck, decks.a);
-      gl.uniform4fv(pTrk.u.uCloudShape, decks.aShape);
-      gl.uniform4fv(pTrk.u.uCloudWind, decks.wind);
-      gl.uniform1f(pTrk.u.uCloudT, state.wxT);
-      gl.uniform1f(pTrk.u.uCloudShadow, cloudShadow);
-      gl.uniform4fv(pTrk.u.uLamp, lamp);
-      gl.uniform3fv(pTrk.u.uLampDir, lampDir);
-      setStreetLights(pTrk);
-      gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(-2.0, -4.0);
-      if (pTrk.u.uSeason) gl.uniform4fv(pTrk.u.uSeason, season4);
-      if (pTrk.u.uGround) gl.uniform1f(pTrk.u.uGround, 1);
-      gl.bindVertexArray(corridor.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, corridor.count);
-      if (streams) {                 // (under the roads: a road over a ditch wins)
-        gl.polygonOffset(-6.0, -12.0);
-        streams.each(m => { gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.count); });
+        gl.useProgram(pTrk.p);
+        setShadows(pTrk, shdOn);
+        gl.uniformMatrix4fv(pTrk.u.uVP, false, vp);
+        gl.uniform3fv(pTrk.u.uEye, camEye);
+        gl.uniform3fv(pTrk.u.uSunDir, sunDir);
+        gl.uniform3fv(pTrk.u.uSunCol, pal.sun);
+        gl.uniform3fv(pTrk.u.uSkyCol, pal.zenith);
+        gl.uniform3fv(pTrk.u.uFogCol, pal.horizon);
+        gl.uniform1f(pTrk.u.uFogDensity, pal.fog);
+        gl.uniform1f(pTrk.u.uDither, 1.0 / 220.0);
+        gl.uniform1f(pTrk.u.uSnow, snowCover);
+        gl.uniform1f(pTrk.u.uWet, wetGround);
+        gl.uniform1f(pTrk.u.uLift, lift);
+        gl.uniform4fv(pTrk.u.uCloudDeck, decks.a);
+        gl.uniform4fv(pTrk.u.uCloudShape, decks.aShape);
+        gl.uniform4fv(pTrk.u.uCloudWind, decks.wind);
+        gl.uniform1f(pTrk.u.uCloudT, state.wxT);
+        gl.uniform1f(pTrk.u.uCloudShadow, cloudShadow);
+        gl.uniform4fv(pTrk.u.uLamp, lamp);
+        gl.uniform3fv(pTrk.u.uLampDir, lampDir);
+        setStreetLights(pTrk);
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        if (pTrk.u.uSeason) gl.uniform4fv(pTrk.u.uSeason, season4);
+        if (pTrk.u.uGround) gl.uniform1f(pTrk.u.uGround, 1);
+        gl.polygonOffset(-1.0, -2.0);
+        if (city) city.each(m => {
+          if (m.parks && m.parks.count) {
+            gl.bindVertexArray(m.parks.vao); gl.drawArrays(gl.TRIANGLES, 0, m.parks.count);
+          }
+        });
         gl.polygonOffset(-2.0, -4.0);
-      }
-      if (pTrk.u.uGround) gl.uniform1f(pTrk.u.uGround, 0);
-      if (state.show.roads) {
-        gl.polygonOffset(-9.0, -18.0);
-        if (pTrk.u.uRoad) gl.uniform1f(pTrk.u.uRoad, state.lite ? 0 : 1);
-        gl.bindVertexArray(roadMesh.vao);
-        gl.drawArrays(gl.TRIANGLES, 0, roadMesh.count);
-        if (city) city.each(m => { if (m.roads && m.roads.count) {
-          gl.bindVertexArray(m.roads.vao); gl.drawArrays(gl.TRIANGLES, 0, m.roads.count); } });
-        if (pTrk.u.uRoad) gl.uniform1f(pTrk.u.uRoad, 0);
-        if (streetBits) {
+        gl.bindVertexArray(corridor.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, corridor.count);
+        if (streams) {                 // (under the roads: a road over a ditch wins)
+          gl.polygonOffset(-6.0, -12.0);
+          streams.each(m => { gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.count); });
           gl.polygonOffset(-2.0, -4.0);
-          streetBits.each(m => { gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.count); });
         }
-      }
-      if (yardMesh.count) {
-        gl.polygonOffset(-2.2, -4.4);
-        gl.bindVertexArray(yardMesh.vao);
-        gl.drawArrays(gl.TRIANGLES, 0, yardMesh.count);
-      }
-      if (bufMesh.count) {
-        gl.bindVertexArray(bufMesh.vao);
-        gl.drawArrays(gl.TRIANGLES, 0, bufMesh.count);
-      }
-      gl.polygonOffset(-2.6, -5.0);
-      gl.bindVertexArray(platMesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, platMesh.count);
-      gl.polygonOffset(-3.0, -6.0);
-      for (const t of [trkDown, trkUp]) {
-        gl.bindVertexArray(t.vao);
-        gl.drawArrays(gl.TRIANGLES, 0, t.count);
-      }
-      gl.disable(gl.POLYGON_OFFSET_FILL);
-      if (catMesh.count && state.show.catenary) {
-        gl.bindVertexArray(catMesh.vao);
-        gl.drawArrays(gl.TRIANGLES, 0, catMesh.count);
-      }
+        if (pTrk.u.uGround) gl.uniform1f(pTrk.u.uGround, 0);
+        if (state.show.roads) {
+          gl.polygonOffset(-9.0, -18.0);
+          if (pTrk.u.uRoad) gl.uniform1f(pTrk.u.uRoad, state.lite ? 0 : 1);
+          gl.bindVertexArray(roadMesh.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, roadMesh.count);
+          if (city) city.each(m => {
+            if (m.roads && m.roads.count) {
+              gl.bindVertexArray(m.roads.vao); gl.drawArrays(gl.TRIANGLES, 0, m.roads.count);
+            }
+          });
+          if (pTrk.u.uRoad) gl.uniform1f(pTrk.u.uRoad, 0);
+          if (streetBits) {
+            gl.polygonOffset(-2.0, -4.0);
+            streetBits.each(m => { gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.count); });
+          }
+        }
+        if (yardMesh.count) {
+          gl.polygonOffset(-2.2, -4.4);
+          gl.bindVertexArray(yardMesh.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, yardMesh.count);
+        }
+        if (bufMesh.count) {
+          gl.bindVertexArray(bufMesh.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, bufMesh.count);
+        }
+        gl.polygonOffset(-2.6, -5.0);
+        gl.bindVertexArray(platMesh.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, platMesh.count);
+        gl.polygonOffset(-3.0, -6.0);
+        for (const t of [trkDown, trkUp]) {
+          gl.bindVertexArray(t.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, t.count);
+        }
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        if (catMesh.count && state.show.catenary) {
+          gl.bindVertexArray(catMesh.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, catMesh.count);
+        }
       }
 
       // Trains, signals and level crossings. These share the track shader's
@@ -4840,15 +5933,16 @@ export async function boot(assets) {
         if (d === carDyn) gl.disable(gl.POLYGON_OFFSET_FILL);
       }
       if (pTrk.u.uPull) gl.uniform1f(pTrk.u.uPull, 0.0);
-      drawModels(vp, camEye, sunDir, pal, lift);
-      drawPeople(vp, camEye, sunDir, pal, lift);
-      drawProps(vp, camEye, sunDir, pal, lift);
+      const mdlEnv = { wet: wetGround, decks, cloudT: state.wxT, cloudShadow, reflect: !!opts.reflect };
+      drawModels(vp, camEye, sunDir, pal, lift, mdlEnv);
+      drawPeople(vp, camEye, sunDir, pal, lift, mdlEnv);
+      drawProps(vp, camEye, sunDir, pal, lift, mdlEnv);
       drawGraffiti(vp, camEye, pal, lift);
-      gl.uniform1f(pTrk.u.uSnow, snowCover);
 
       // buildings: the real footprints first, by kilometre cell
       if (state.show.buildings && state.show.polys && polyMesh.count) {
         gl.useProgram(pTrk.p);
+        setShadows(pTrk, shdOn);
         gl.uniformMatrix4fv(pTrk.u.uVP, false, vp);
         gl.uniform3fv(pTrk.u.uEye, camEye);
         gl.uniform3fv(pTrk.u.uSunDir, sunDir);
@@ -4877,6 +5971,14 @@ export async function boot(assets) {
         if (lmMesh.count) {
           gl.bindVertexArray(lmMesh.vao);
           gl.drawArrays(gl.TRIANGLES, 0, lmMesh.count);
+        }
+        if (hz4Mesh.count) {
+          gl.bindVertexArray(hz4Mesh.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, hz4Mesh.count);
+        }
+        if (metroSurfMesh.count) {
+          gl.bindVertexArray(metroSurfMesh.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, metroSurfMesh.count);
         }
         if (city) city.each(m => {
           for (const k of ["polys", "parts", "lm", "x", "st", "pk"]) if (m[k] && m[k].count) {
@@ -4907,6 +6009,7 @@ export async function boot(assets) {
         const n = gatherBuildings(camEye[0], -camEye[2], 5800);
         if (n > 0) {
           gl.useProgram(pBld.p);
+          setShadows(pBld, shdOn);
           gl.uniformMatrix4fv(pBld.u.uVP, false, vp);
           gl.uniform3fv(pBld.u.uEye, camEye);
           gl.uniform3fv(pBld.u.uSunDir, sunDir);
@@ -4947,83 +6050,102 @@ export async function boot(assets) {
       const vegQ = state.vegTimer && !opts.reflect && gpuTimer ? gl.createQuery() : null;
       if (vegQ) gl.beginQuery(gpuTimer.TIME_ELAPSED_EXT, vegQ);
       if (state.show.veg) {
-      gl.useProgram(pVeg.p); setCraters(pVeg);
-      gl.uniformMatrix4fv(pVeg.u.uVP, false, vp);
-      gl.uniform1f(pVeg.u.uClipBelow, refl);
-      gl.uniform2f(pVeg.u.uWaterAB, WA + (state.danube || 0), WB);
-      gl.uniform3fv(pVeg.u.uEye, camEye);
-      gl.uniform3fv(pVeg.u.uRight, right);
-      gl.uniform3fv(pVeg.u.uSunDir, sunDir);
-      gl.uniform3fv(pVeg.u.uSunCol, pal.sun);
-      gl.uniform3fv(pVeg.u.uSkyCol, pal.zenith);
-      gl.uniform3fv(pVeg.u.uFogCol, pal.horizon);
-      gl.uniform1f(pVeg.u.uFogDensity, pal.fog);
-      gl.uniform4fv(pVeg.u.uSeason, season4);
-      gl.uniform1f(pVeg.u.uSnow, snowCover);
-      gl.uniform1f(pVeg.u.uLift, lift);
-      // the same field the sky draws, so a tree stands in the shadow of
-      // the cloud that is actually over it
-      gl.uniform4fv(pVeg.u.uCloudDeck, decks.a);
-      gl.uniform4fv(pVeg.u.uCloudShape, decks.aShape);
-      gl.uniform4fv(pVeg.u.uCloudWind, decks.wind);
-      gl.uniform1f(pVeg.u.uCloudT, state.wxT);
-      gl.uniform1f(pVeg.u.uCloudShadow, cloudShadow);
-      gl.uniform2f(pVeg.u.uNearSize, texNear.w, texNear.h);
-      gl.uniform2f(pVeg.u.uNearStep, nearStep, nearStep);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texNear.tex);
-      gl.uniform1i(pVeg.u.uHeightNear, 0);
-      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texCover.tex);
-      gl.uniform1i(pVeg.u.uCover, 2);
-      gl.bindVertexArray(vegVao);
-      // Near the camera a tree is drawn by foliage.js as leaves on wood, and
-      // this pass takes it over between 55% and 100% of that radius, each tree
-      // at its own distance (VEG_BAND_GLSL). Not in the reflection, which
-      // keeps the crosses throughout. uNearFade.y is the radius.
-      const leafR = opts.reflect || !folO ? 0 : leafR0;
-      // the two passes, plus the close forest pass (woodland only, a tree
-      // every 7 m, lower: the understorey the woods were missing) — not at
-      // the lowest quality
-      const passes = [[16, 150, 1300, 0], [46, 120, 4200, 0]];
-      if ((state.cityR || 3200) > 2000) passes.push([7, 170, 560, 1]);
-      for (const [spacing, side, maxd, dense] of passes) {
-        const ox = Math.round(camEye[0] / spacing) * spacing;
-        const oz = Math.round(camEye[2] / spacing) * spacing;
-        gl.uniform1f(pVeg.u.uDense, dense);
-        gl.uniform4fv(pVeg.u.uCityBox, cityBoxLine);
-        gl.uniform2f(pVeg.u.uOrigin, ox, oz);
-        gl.uniform1f(pVeg.u.uSpacing, spacing);
-        gl.uniform1i(pVeg.u.uSide, side);
-        gl.uniform1f(pVeg.u.uMaxDist, maxd);
-        const lr = dense ? Math.min(leafR, 100) : leafR;
-        gl.uniform2f(pVeg.u.uNearFade, 0, lr);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, side * side);
-      }
-      // Budapest's own trees, from the cadastre, per loaded city tile
-      if (city) {
-        gl.useProgram(pTree.p); setCraters(pTree);
-        const U = pTree.u;
-        gl.uniformMatrix4fv(U.uVP, false, vp);
-        gl.uniform1f(U.uClipBelow, refl);
-        gl.uniform2f(U.uWaterAB, WA + (state.danube || 0), WB);
-        gl.uniform3fv(U.uEye, camEye);
-        gl.uniform3fv(U.uSunDir, sunDir);
-        gl.uniform3fv(U.uSunCol, pal.sun);
-        gl.uniform3fv(U.uSkyCol, pal.zenith);
-        gl.uniform3fv(U.uFogCol, pal.horizon);
-        gl.uniform1f(U.uFogDensity, pal.fog);
-        gl.uniform4fv(U.uSeason, season4);
-        gl.uniform1f(U.uSnow, snowCover);
-        gl.uniform1f(U.uLift, lift);
-        gl.uniform4fv(U.uCloudDeck, decks.a);
-        gl.uniform4fv(U.uCloudShape, decks.aShape);
-        gl.uniform4fv(U.uCloudWind, decks.wind);
-        gl.uniform1f(U.uCloudT, state.wxT);
-        gl.uniform1f(U.uCloudShadow, cloudShadow);
-        gl.uniform1f(U.uMaxDist, (state.cityR || 3200) > 2000 ? 2400 : 1300);
-        gl.uniform2f(U.uNearFade, 0, leafR);
-        city.each(m => { if (m.tr) { gl.bindVertexArray(m.tr.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, m.tr.n); } });
-      }
-      if (leafR > 0) foliage.draw(folO);
+        // grass, flowers, reeds, ferns and pebbles within grassR of the camera
+        // (drawn after corridor, city.x, and roads so green strips never overwrite tufts)
+        const grassR = grassRadius();
+        if (grass && !opts.reflect && grassR > 0 && state.show.terrain) {
+          grass.draw(vp, camEye, grassR,
+            {
+              near: texNear.tex, far: texFar.tex, cover: texCover.tex, nearW: texNear.w, nearH: texNear.h,
+              farW: texFar.w, farH: texFar.h, nearStep, farStep, farOffset
+            },
+            {
+              season: season4, day: state.day, cityBox: cityBoxLine, time: now * 0.001, snow: snowCover, sunDir, sunCol: pal.sun,
+              skyCol: pal.zenith, fogCol: pal.horizon, fog: pal.fog, lift, wet: wetGround,
+              wind: wind4,
+              decks, cloudT: state.wxT, cloudShadow, setStreetLights,
+              setShadows: (p) => setShadows(p, shdOn),
+              waterAB: [WA + (state.danube || 0), WB]
+            });
+        }
+        gl.useProgram(pVeg.p); setCraters(pVeg);
+        gl.uniformMatrix4fv(pVeg.u.uVP, false, vp);
+        gl.uniform1f(pVeg.u.uClipBelow, refl);
+        gl.uniform2f(pVeg.u.uWaterAB, WA + (state.danube || 0), WB);
+        gl.uniform3fv(pVeg.u.uEye, camEye);
+        gl.uniform3fv(pVeg.u.uRight, right);
+        gl.uniform3fv(pVeg.u.uSunDir, sunDir);
+        gl.uniform3fv(pVeg.u.uSunCol, pal.sun);
+        gl.uniform3fv(pVeg.u.uSkyCol, pal.zenith);
+        gl.uniform3fv(pVeg.u.uFogCol, pal.horizon);
+        gl.uniform1f(pVeg.u.uFogDensity, pal.fog);
+        gl.uniform4fv(pVeg.u.uSeason, season4);
+        gl.uniform1f(pVeg.u.uSnow, snowCover);
+        gl.uniform1f(pVeg.u.uLift, lift);
+        // the same field the sky draws, so a tree stands in the shadow of
+        // the cloud that is actually over it
+        gl.uniform4fv(pVeg.u.uCloudDeck, decks.a);
+        gl.uniform4fv(pVeg.u.uCloudShape, decks.aShape);
+        gl.uniform4fv(pVeg.u.uCloudWind, decks.wind);
+        gl.uniform1f(pVeg.u.uCloudT, state.wxT);
+        gl.uniform1f(pVeg.u.uCloudShadow, cloudShadow);
+        gl.uniform2f(pVeg.u.uNearSize, texNear.w, texNear.h);
+        gl.uniform2f(pVeg.u.uNearStep, nearStep, nearStep);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texNear.tex);
+        gl.uniform1i(pVeg.u.uHeightNear, 0);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texCover.tex);
+        gl.uniform1i(pVeg.u.uCover, 2);
+        gl.bindVertexArray(vegVao);
+        // Near the camera a tree is drawn by foliage.js as leaves on wood, and
+        // this pass takes it over between 55% and 100% of that radius, each tree
+        // at its own distance (VEG_BAND_GLSL). Not in the reflection, which
+        // keeps the crosses throughout. uNearFade.y is the radius.
+        const leafR = opts.reflect || !folO ? 0 : leafR0;
+        // the two passes, plus the close forest pass (woodland only, a tree
+        // every 7 m, lower: the understorey the woods were missing) — not at
+        // the lowest quality
+        const passes = [[16, 150, 1300, 0], [46, 120, 4200, 0]];
+        if ((state.cityR || 3200) > 2000) passes.push([7, 170, 560, 1]);
+        for (const [spacing, side, maxd, dense] of passes) {
+          const ox = Math.round(camEye[0] / spacing) * spacing;
+          const oz = Math.round(camEye[2] / spacing) * spacing;
+          gl.uniform1f(pVeg.u.uDense, dense);
+          gl.uniform4fv(pVeg.u.uCityBox, cityBoxLine);
+          gl.uniform2f(pVeg.u.uOrigin, ox, oz);
+          gl.uniform1f(pVeg.u.uSpacing, spacing);
+          gl.uniform1i(pVeg.u.uSide, side);
+          gl.uniform1f(pVeg.u.uMaxDist, maxd);
+          const lr = dense ? Math.min(leafR, 100) : leafR;
+          gl.uniform2f(pVeg.u.uNearFade, 0, lr);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, side * side);
+        }
+        // Budapest's own trees, from the cadastre, per loaded city tile
+        if (city) {
+          gl.useProgram(pTree.p); setCraters(pTree);
+          const U = pTree.u;
+          gl.uniformMatrix4fv(U.uVP, false, vp);
+          gl.uniform1f(U.uClipBelow, refl);
+          gl.uniform2f(U.uWaterAB, WA + (state.danube || 0), WB);
+          gl.uniform3fv(U.uEye, camEye);
+          gl.uniform3fv(U.uSunDir, sunDir);
+          gl.uniform3fv(U.uSunCol, pal.sun);
+          gl.uniform3fv(U.uSkyCol, pal.zenith);
+          gl.uniform3fv(U.uFogCol, pal.horizon);
+          gl.uniform1f(U.uFogDensity, pal.fog);
+          gl.uniform4fv(U.uSeason, season4);
+          gl.uniform1f(U.uSnow, snowCover);
+          gl.uniform1f(U.uLift, lift);
+          gl.uniform4fv(U.uCloudDeck, decks.a);
+          gl.uniform4fv(U.uCloudShape, decks.aShape);
+          gl.uniform4fv(U.uCloudWind, decks.wind);
+          gl.uniform1f(U.uCloudT, state.wxT);
+          gl.uniform1f(U.uCloudShadow, cloudShadow);
+          gl.uniform1f(U.uMaxDist, (state.cityR || 3200) > 2000 ? 2400 : 1300);
+          gl.uniform2f(U.uNearFade, 0, leafR);
+          city.each(m => { if (m.tr) { gl.bindVertexArray(m.tr.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, m.tr.n); } });
+          if (hzTr) { gl.bindVertexArray(hzTr.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, hzTr.n); }
+        }
+        if (leafR > 0) foliage.draw(folO);
       }
       if (vegQ) { gl.endQuery(gpuTimer.TIME_ELAPSED_EXT); vegQueries.push([vegQ, "vegGpuMs"]); }
 
@@ -5034,20 +6156,25 @@ export async function boot(assets) {
     // moved 30 m or so. A transform-feedback pass is cheap work but costly to
     // schedule (on Metal, inside the scene's pass, it split it in two).
     const leafR0 = state.show.veg && state.leafTrees !== false
-      ? (state.lite ? 70 : (state.gfx && state.gfx.leafR) || ((state.cityR || 3200) > 2000 ? 190 : 120)) : 0;
+      ? (state.lite ? 70 : (state.gfx && state.gfx.leafR) || ((state.cityR || 3200) > 2000 ? 260 : 140)) : 0;
     let folO = null;
-    if (leafR0 > 0) {
+    if (!inMetroNow && leafR0 > 0) {
       if (city) {
         const lists = [];
         city.each(m => { if (m.tr) lists.push(m.tr.inst); });
+        if (hzShrubs) lists.push(hzShrubs);
         foliage.pickCadastre(lists, camEye[0], camEye[2], leafR0 + 40);
+      } else if (hzShrubs) {
+        foliage.pickCadastre([hzShrubs], camEye[0], camEye[2], leafR0 + 40);
       }
       // per pass: grid spacing, near radius, share of the leaf clusters
       // drawn, dense; the understorey only within 100 m and with fewer
       const fp = [[16, leafR0, 1, 0], [46, leafR0, 1, 0]];
       if ((state.cityR || 3200) > 2000) fp.push([7, Math.min(leafR0, 100), 0.6, 1]);
+      const shadowTier = state.lite ? 0 : (state.gfx && state.gfx.shadows != null ? state.gfx.shadows : 2);
       folO = {
         vp, eye: camEye, nearR: leafR0, sunDir, season: season4, decks,
+        wind: wind4, realShadows: shadowTier > 0 && !!shadowMap,
         cloudT: state.wxT, cloudShadow, setCraters, setStreetLights,
         cityBox: cityBoxLine, nearSize: [texNear.w, texNear.h], nearStep,
         texNear: texNear.tex, texCover: texCover.tex,
@@ -5075,10 +6202,10 @@ export async function boot(assets) {
     // directly into the real camera's screen space, which makes the correct
     // sample coordinate the fragment's own screen position — no offset, no
     // guesswork, and stable under any head movement.
-    {
+    if (!inMetroNow) {
       // one plane for the reflection, taken under the camera
       const W = waterAt(-camEye[2]);
-      const R = new Float32Array([1,0,0,0,  0,-1,0,0,  0,0,1,0,  0,2*W,0,1]);
+      const R = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * W, 0, 1]);
       const mVP = M4.mul(vp, R);
       // fog and the normal flip want the distance from the mirrored eye,
       // which is the true length of the light path object → water → eye
@@ -5087,17 +6214,64 @@ export async function boot(assets) {
       gl.viewport(0, 0, REFL.w, REFL.h);
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, dummyTex);
       // (the sky's mirror is the same flip with no translation)
-      const skyR = M4.mul(skyVP, new Float32Array([1,0,0,0,  0,-1,0,0,  0,0,1,0,  0,0,0,1]));
+      const skyR = M4.mul(skyVP, new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
       drawWorld(mVP, mEye, { reflect: true, invVP: M4.invert(mVP), skyInvVP: M4.invert(skyR) });
     }
 
     // where the grass must not grow, and the corridor's height (grass.js)
-    if (grass && grassRadius() > 0) {
-      const blocked = [roadMesh, yardMesh, platMesh, bufMesh, trkDown, trkUp];
-      if (city) city.each(m => { blocked.push(m.roads, m.x); });
+    if (!inMetroNow && grass && grassRadius() > 0) {
+      const greenGround = [corridor];
+      const parkMeshes = [];
+      const blocked = [roadMesh, yardMesh, platMesh, bufMesh, trkDown, trkUp, lmMesh];
+      if (hz4Mesh.count) blocked.push(hz4Mesh);
+      if (metroSurfMesh.count) blocked.push(metroSurfMesh);
+      if (city) city.each(m => {
+        if (m.roads) blocked.push(m.roads);
+        if (m.polys) blocked.push(m.polys);
+        if (m.parts) blocked.push(m.parts);
+        if (m.st) blocked.push(m.st);
+        if (m.x) blocked.push(m.x);
+        if (m.parks) parkMeshes.push(m.parks);
+      });
       if (streetBits) streetBits.each(m => blocked.push(m));
       if (streams) streams.each(m => blocked.push(m));
-      grass.updateMask(camEye[0], camEye[2], corridor, blocked, grassRadius());
+      grass.updateMask(camEye[0], camEye[2], greenGround, blocked, grassRadius(), parkMeshes);
+    }
+    // ---- directional sun shadow depth pass
+    if (!inMetroNow && shadowMap) {
+      const shTier = state.lite ? 0 : (state.gfx && state.gfx.shadows != null ? state.gfx.shadows : 2);
+      if (shadowMap.update(camEye, fwd, sunDir, shTier)) {
+        const trkCasters = [
+          lmMesh, hz4Mesh, metroSurfMesh, partsMesh, shedMesh, trainDyn, tramDyn, carDyn,
+          airDyn, shipDyn, kisDyn, lampDyn, tlDyn, sigDyn, xingDyn,
+          peopleDyn, walkDyn, heroDyn
+        ];
+        if (structMesh.count && state.show.structs) trkCasters.push(structMesh);
+        if (streetBits) streetBits.each(m => { if (m && m.count) trkCasters.push(m); });
+        if (city) city.each(m => {
+          for (const k of ["polys", "parts", "lm", "st", "pk"]) if (m[k] && m[k].count) trkCasters.push(m[k]);
+        });
+        let bldNSh = 0;
+        if (state.show.buildings && state.show.boxes) {
+          bldNSh = gatherBuildings(camEye[0], -camEye[2], shadowMap.radius + 80);
+          if (bldNSh > 0) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, bBuf);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, bInst, 0, bldNSh * 8);
+          }
+        }
+        const kx = Math.floor(camEye[0] / 1000), kz = Math.floor(-camEye[2] / 1000);
+        shadowMap.render({
+          trkMeshes: trkCasters,
+          polyMesh: state.show.buildings && state.show.polys ? polyMesh : null,
+          polyCells, kx, kz,
+          bldVao, bldN: bldNSh,
+          nearSize: [texNear.w, texNear.h], nearStep, texNear: texNear.tex,
+          mdlSets: [carModels, propSet],
+          foliage: leafR0 > 0 ? foliage : null,
+          eye: camEye, sunDir, season: season4, wind: wind4, time: (performance.now() * 0.001) % 3600,
+          setCraters,
+        });
+      }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, RES.w, RES.h);
@@ -5105,24 +6279,26 @@ export async function boot(assets) {
     drawWorld(vp, camEye, { reflect: false, invVP, skyInvVP: invSkyVP });
 
     // station name boards
-    gl.useProgram(pBrd.p);
-    gl.uniformMatrix4fv(pBrd.u.uVP, false, vp);
-    gl.uniform3fv(pBrd.u.uEye, camEye);
-    gl.uniform3fv(pBrd.u.uRight, right);
-    gl.uniform3fv(pBrd.u.uSunCol, pal.sun);
-    gl.uniform3fv(pBrd.u.uSkyCol, pal.zenith);
-    gl.uniform3fv(pBrd.u.uFogCol, pal.horizon);
-    gl.uniform1f(pBrd.u.uFogDensity, pal.fog);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
-    gl.uniform1i(pBrd.u.uAtlas, 0);
-    gl.bindVertexArray(brdVao);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, stn.boards.length);
+    if (!inMetroNow) {
+      gl.useProgram(pBrd.p);
+      gl.uniformMatrix4fv(pBrd.u.uVP, false, vp);
+      gl.uniform3fv(pBrd.u.uEye, camEye);
+      gl.uniform3fv(pBrd.u.uRight, right);
+      gl.uniform3fv(pBrd.u.uSunCol, pal.sun);
+      gl.uniform3fv(pBrd.u.uSkyCol, pal.zenith);
+      gl.uniform3fv(pBrd.u.uFogCol, pal.horizon);
+      gl.uniform1f(pBrd.u.uFogDensity, pal.fog);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+      gl.uniform1i(pBrd.u.uAtlas, 0);
+      gl.bindVertexArray(brdVao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, stn.boards.length);
+    }
 
     // ---- particles: fire, smoke, sparks, vapour (vfx.js)
     // ---- heavy weather (Settings): spray behind wheels on a wet road, and
     // splashes where the rain lands round the camera. Rain only: snow and a
     // dry road throw nothing. The phone build spawns a third as many.
-    if (state.gfx && state.gfx.heavy && !state.paused && !state.photo && vfx.n < VFX_MAX - 600) {   // (room kept for a crash)
+    if (!inMetroNow && state.gfx && state.gfx.heavy && !state.paused && !state.photo && vfx.n < VFX_MAX - 600) {   // (room kept for a crash)
       const k = wx.precip.kind, rain = k === 1 || k === 3 || k === 4 || k === 5 || k === 6;
       const dtv = Math.min(dtReal, 0.1) * Math.min(state.speedMul || 1, 4);
       const R = Math.random, thin = state.lite ? 0.35 : 1;
@@ -5140,7 +6316,7 @@ export async function boot(assets) {
             const px = x - fx * back - fz * hw * 0.8 * sd, pn = n - fz * back + fx * hw * 0.8 * sd;
             const kick = v * (0.25 + R() * 0.25);
             vfx.spawn(6, px, y + 0.25, -pn, fx * kick * 0.3 + (R() - 0.5) * 1.5, 0.8 + R() * 1.6,
-                      -(fz * kick * 0.3) + (R() - 0.5) * 1.5, 0.6, 2.2 + hw * 1.4 + v * 0.06, 0.8 + R() * 0.6, 0, -0.6);
+              -(fz * kick * 0.3) + (R() - 0.5) * 1.5, 0.6, 2.2 + hw * 1.4 + v * 0.06, 0.8 + R() * 0.6, 0, -0.6);
           }
         }
         // a train: mist off the bogies along its length, and a wake behind it
@@ -5158,8 +6334,8 @@ export async function boot(assets) {
             const sd = R() < 0.5 ? -1 : 1;
             const fx = q.nn, fz = -q.nx;           // along the track, east/north
             vfx.spawn(6, q.x + q.nx * 1.3 * sd, q.y + 0.4, -(q.n + q.nn * 1.3 * sd),
-                      -fx * t.dir * v * 0.15 + (R() - 0.5) * 2, 0.6 + R() * 1.4, (fz * t.dir * v * 0.15) + (R() - 0.5) * 2,
-                      0.8, 2.4 + v * 0.07 + R() * 1.8, 0.9 + R() * 0.7, 0, -0.4);
+              -fx * t.dir * v * 0.15 + (R() - 0.5) * 2, 0.6 + R() * 1.4, (fz * t.dir * v * 0.15) + (R() - 0.5) * 2,
+              0.8, 2.4 + v * 0.07 + R() * 1.8, 0.9 + R() * 0.7, 0, -0.4);
           }
         }
       }
@@ -5183,7 +6359,31 @@ export async function boot(assets) {
     }
     if (state.wreck && !state.paused && !state.photo) stepWreck(Math.min(dtReal, 0.1));
     if (!state.paused && !state.photo) for (const a of aiWrecks) { a.w.step(Math.min(dtReal, 0.1)); wreckFx(a.w); }
-    if (!state.paused && !state.photo) vfx.step(Math.min(dtReal, 0.1) * Math.min(state.speedMul || 1, 4));
+    // Reactive wind-blown leaves / spring petals drifting at street level
+    if (!inMetroNow && !state.paused && !state.photo && !state.lite && vfx.n < VFX_MAX - 800 && season4[3] < 0.35) {
+      const camAGL = camEye[1] - demAt(camEye[0], -camEye[2]);
+      if (isFinite(camAGL) && camAGL < 55) {
+        const R = Math.random;
+        windLeafAcc += Math.min(dtReal, 0.1) * Math.min(14, 2.5 + (wind4[2] || 2.5) * (wind4[3] || 1.2) * 1.1);
+        const leafTemp = season4[0] > 0.4 ? 1.0 : (season4[2] > 0.35 ? 3.0 : 2.0);
+        while (windLeafAcc >= 1) {
+          windLeafAcc -= 1;
+          const dist = 4 + R() * 24, side = (R() - 0.5) * 24;
+          const wLen = Math.hypot(wind4[0], wind4[1]) || 1;
+          const wxU = wind4[0] / wLen, wzU = wind4[1] / wLen;
+          const lx = camEye[0] - wxU * dist - wzU * side;
+          const lz = camEye[2] - wzU * dist + wxU * side;
+          const ln = -lz;
+          const gy = demAt(lx, ln);
+          if (isFinite(gy)) {
+            vfx.spawn(8, lx, gy + 1.2 + R() * 8.3, lz,
+              wind4[0] * (wind4[2] || 2.5), -0.3 + (R() - 0.5) * 0.6, wind4[1] * (wind4[2] || 2.5),
+              0.13, 0.16, 3.2 + R() * 2.3, leafTemp, -0.35);
+          }
+        }
+      }
+    }
+    if (!state.paused && !state.photo) vfx.step(Math.min(dtReal, 0.1) * Math.min(state.speedMul || 1, 4), [wind4[0] * wind4[2], 0, wind4[1] * wind4[2]]);
     // the starlings over Kispest: autumn and winter, at dusk (the owner saw
     // them once and never forgot it). Placed from lat/lon, so any line's
     // world that reaches Kispest has them.
@@ -5194,7 +6394,7 @@ export async function boot(assets) {
       if (season && dusk) {
         if (!murm) {
           const W = assets.world.near, [mla, mlo] = [111132.92 - 559.82 * Math.cos(2 * (W.frame_lat ?? (W.south + W.north) / 2) * Math.PI / 180),
-            111412.84 * Math.cos((W.frame_lat ?? (W.south + W.north) / 2) * Math.PI / 180)];
+          111412.84 * Math.cos((W.frame_lat ?? (W.south + W.north) / 2) * Math.PI / 180)];
           const mx = (19.140 - W.west) * mlo, mn = (47.452 - W.south) * mla, g = demAt(mx, mn);
           if (isFinite(g)) murm = new Murmuration(mx, g + 140, -mn, 900);
         }
@@ -5225,11 +6425,12 @@ export async function boot(assets) {
     }
 
     // ---- flood: the raised Danube over everything lower than it (FLOOD_VS)
-    if ((state.danube || 0) > 0.25) {
+    if (!inMetroNow && (state.danube || 0) > 0.05) {
       gl.useProgram(pFlood.p);
       gl.bindVertexArray(floodVao);
       gl.enable(gl.DEPTH_TEST); gl.depthMask(false);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 2);
       gl.uniformMatrix4fv(pFlood.u.uVP, false, vp);
       gl.uniform3fv(pFlood.u.uEye, camEye);
       gl.uniform2f(pFlood.u.uWaterAB, WA + state.danube, WB);
@@ -5240,10 +6441,12 @@ export async function boot(assets) {
       gl.uniform3fv(pFlood.u.uFogCol, pal.horizon);
       gl.uniform1f(pFlood.u.uFogDensity, pal.fog);
       gl.uniform1f(pFlood.u.uTime, now * 0.001);
-      gl.uniform1f(pFlood.u.uDepthFade, Math.min(1, (state.danube - 0.25) * 2));
+      gl.uniform1f(pFlood.u.uDepthFade, Math.min(1, (state.danube - 0.05) * 3.5));
+      if (pFlood.u.uFlowSpeed) gl.uniform1f(pFlood.u.uFlowSpeed, state.waterSpeed ?? 1.0);
       gl.uniform1i(pFlood.u.uReflect, 4);
       gl.uniform2f(pFlood.u.uViewport, RES.w, RES.h);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
 
@@ -5251,10 +6454,10 @@ export async function boot(assets) {
     // Drawn after the world, depth-tested against it so a shower is properly
     // hidden behind a hillside, and before the cab, which is the glass you
     // are looking through.
-    if (wx.precip.kind && wx.precip.rate > 0.004) {
+    if (!inMetroNow && wx.precip.kind && wx.precip.rate > 0.004) {
       const tan0 = route.tangent(driver.m);
       const trainVel = [tan0[0] * route.dir * driver.v, 0,
-                        -tan0[1] * route.dir * driver.v];
+      -tan0[1] * route.dir * driver.v];
       const vel = precipVelocity(wx, trainVel);
       const k = wx.precip.kind;
       const tint = [
@@ -5263,10 +6466,10 @@ export async function boot(assets) {
         Math.min(1.4, pal.horizon[2] * 0.92 + pal.sun[2] * 0.22 + 0.06)];
       // snow and hail are big and bright, drizzle is a mist of nothing
       const radius = k === 2 ? 0.055 : k === 5 ? 0.030 : k === 4 ? 0.006 : 0.010;
-      const expo   = k === 2 ? 0.020 : k === 5 ? 0.030 : k === 4 ? 0.020 : 0.045;
-      const white  = k === 2 ? 0.55 : k === 5 ? 0.60 : k === 3 ? 0.30 : 0.0;
+      const expo = k === 2 ? 0.020 : k === 5 ? 0.030 : k === 4 ? 0.020 : 0.045;
+      const white = k === 2 ? 0.55 : k === 5 ? 0.60 : k === 3 ? 0.30 : 0.0;
       const n = Math.round(PRECIP_MAX * Math.min(1, wx.precip.rate)
-                           * (k === 4 ? 1.3 : 1));
+        * (k === 4 ? 1.3 : 1));
       gl.useProgram(pPre.p);
       gl.bindVertexArray(dropVao);
       gl.uniformMatrix4fv(pPre.u.uVP, false, vp);
@@ -5292,7 +6495,7 @@ export async function boot(assets) {
     // ---- water on the glass, and the wiper. Separate from the rain: a
     // wiper sweeps a dry screen too, and you want to see it do that.
     if (insideTrain && (wx.precip.rate > 0.004 || state.wiper > 0)
-        && wx.precip.kind !== 2) {
+      && wx.precip.kind !== 2) {
       const tan1 = route.tangent(driver.m);
       const tf = [tan1[0] * route.dir, 0, -tan1[1] * route.dir];
       const ahead = Math.max(0, fwd[0] * tf[0] + fwd[2] * tf[2]);
@@ -5307,7 +6510,7 @@ export async function boot(assets) {
         gl.bindVertexArray(quadVao);
         gl.uniform3fv(pGls.u.uTint, tint);
         gl.uniform4f(pGls.u.uGlass, wx.precip.kind === 2 ? 0 : wx.precip.rate,
-                     Math.min(1, driver.v / 26), look, RES.w / RES.h);
+          Math.min(1, driver.v / 26), look, RES.w / RES.h);
         gl.uniform3f(pGls.u.uWiper, sweep, 0.80, 0);
         gl.uniform1f(pGls.u.uTime, state.precipT);
         gl.disable(gl.DEPTH_TEST);
@@ -5380,14 +6583,14 @@ export async function boot(assets) {
         clockMs: now,
         // 25 kV nominal, sagging a little with what the line is pulling
         kv: 25.0 - Math.min(3.4, traffic.trains.length * 0.19
-                                 + driver.throttle * 1.1),
+          + driver.throttle * 1.1),
         lateText: L == null ? null
-          : `${L < 0 ? "−" : "+"}${Math.floor(Math.abs(L)/60)}:`
-            + `${String(Math.floor(Math.abs(L)%60)).padStart(2,"0")}`,
+          : `${L < 0 ? "−" : "+"}${Math.floor(Math.abs(L) / 60)}:`
+          + `${String(Math.floor(Math.abs(L) % 60)).padStart(2, "0")}`,
         lateCol: L == null ? "" : Math.abs(L) < 60 ? "rgba(69,217,131,.95)"
-                 : L < 0 ? "rgba(140,190,240,.95)" : "rgba(243,196,82,.95)",
+          : L < 0 ? "rgba(140,190,240,.95)" : "rgba(243,196,82,.95)",
         lever: driver.auto ? null : driver.emergency ? "EB"
-               : driver.lever > 0 ? `P${driver.lever}` : driver.lever < 0 ? `B${-driver.lever}` : "0",
+          : driver.lever > 0 ? `P${driver.lever}` : driver.lever < 0 ? `B${-driver.lever}` : "0",
         pipe: 5.0 - (driver.bcp != null ? driver.bcp : driver.brake) * 1.6,
         hits: [],
       };
@@ -5402,7 +6605,7 @@ export async function boot(assets) {
       // still resolves. A cab interior lives inside 1.6 m of the eye and was
       // being clipped away entirely, so it gets its own short projection.
       const cabProj = M4.perspective(state.fov / state.zoom * Math.PI / 180,
-                                     RES.w / RES.h, 0.05, 80);
+        RES.w / RES.h, 0.05, 80);
       const cabVP = M4.mul(cabProj, view);
       state.invVPCab = M4.invert(cabVP);
       state.vpCab = cabVP;
@@ -5416,11 +6619,13 @@ export async function boot(assets) {
       gl.clear(gl.DEPTH_BUFFER_BIT);        // the cab is always nearest
       gl.bindVertexArray(cabVao);
       gl.drawArrays(gl.TRIANGLES, 0, cabCount);
-      state.dbgCab = { count: cabCount, err: gl.getError(),
-                       attrs: Object.keys(pCab.a).join(","),
-                       unis: Object.keys(pCab.u).join(","),
-                       eye: eyeC.map(v => +v.toFixed(1)),
-                       v0: [mesh.verts[0], mesh.verts[1], mesh.verts[2]].map(v => +v.toFixed(1)) };
+      state.dbgCab = {
+        count: cabCount, err: gl.getError(),
+        attrs: Object.keys(pCab.a).join(","),
+        unis: Object.keys(pCab.u).join(","),
+        eye: eyeC.map(v => +v.toFixed(1)),
+        v0: [mesh.verts[0], mesh.verts[1], mesh.verts[2]].map(v => +v.toFixed(1))
+      };
     }
 
     // ---- output: bright pass, blur, then tone map to the screen
@@ -5469,15 +6674,15 @@ export async function boot(assets) {
     // middle of the picture
     const G = state.gfx || {};
     const outside = state.follow || state.fly || state.tour || state.followIdx >= 0 || flying
-                    || (state.drone && state.drone.active) || state.followCarIdx >= 0 || state.followShipIdx >= 0 || !!state.tram;
+      || (state.drone && state.drone.active) || state.followCarIdx >= 0 || state.followShipIdx >= 0 || !!state.tram;
     const playDof = !ph && G.dof && outside;
     // focus on what the camera follows (the ray used to miss the train and
     // hunt between the ground behind it and the ballast in front); only the
     // free views and sightseeing look for it along the middle of the picture
     const tgt = state.car && state.car.active ? [state.car.x, state.car.y + 1, -state.car.n]
-              : state.plane && state.plane.active ? state.plane.p
-              : state.drone && state.drone.active ? null
-              : state.follow && state.followIdx < 0 ? eye : null;
+      : state.plane && state.plane.active ? state.plane.p
+        : state.drone && state.drone.active ? null
+          : state.follow && state.followIdx < 0 ? eye : null;
     if (playDof && tgt) state.focusWant = Math.hypot(tgt[0] - camEye[0], tgt[1] - camEye[1], tgt[2] - camEye[2]);
     else if (playDof && (state.focusT = (state.focusT || 0) - dtReal) <= 0) {
       state.focusT = 0.3;
@@ -5498,7 +6703,7 @@ export async function boot(assets) {
     {
       const k = wx.precip.kind, rain = k === 1 || k === 3 || k === 4 || k === 5 || k === 6;
       const lensOn = G.heavy && !insideTrain && !ph && !(state.car && state.car.active && state.car.cockpit)
-                     && !(state.plane && state.plane.active && state.plane.cockpit);
+        && !(state.plane && state.plane.active && state.plane.cockpit);
       const tgtW = lensOn && rain ? Math.min(1, 0.25 + wx.precip.rate * (k === 4 ? 0.5 : 1.0)) : 0;
       const dtl = state.paused ? 0 : Math.min(dtReal, 0.1);
       const lw = state.lensWet || 0;
@@ -5518,7 +6723,7 @@ export async function boot(assets) {
     if (state.sound && soundArmed) {
       sound.update(driver.v, driver.throttle, driver.brake, sp.alt, state.day, dtReal);
       sound.weather(wx.precip.kind, wx.precip.rate, wx.wind.speed,
-                    wx.wind.gust, driver.v);
+        wx.wind.gust, driver.v);
       sound.setCurve(driver.v, route.curvatureAt(driver.m));
       if (state.drone && state.drone.active) {
         const drV = state.drone.v;
@@ -5554,22 +6759,101 @@ export async function boot(assets) {
         const wooded = cov === 1 || cov === 2 || cov === 5 || cov === 3;
         // nothing sings in a downpour
         if (wooded && sp.alt > 0.02 && driver.v < 22 && wx.precip.rate < 0.18
-            && Math.random() < dtReal * (sp.alt < 0.25 ? 1.1 : 0.45)) sound.bird();
+          && Math.random() < dtReal * (sp.alt < 0.25 ? 1.1 : 0.45)) sound.bird();
       }
       lastDwell = driver.dwell;
+      // Reactive platform crowd boarding during station dwell
+      if (driver.dwell > 0 && Math.abs(driver.v) < 0.6 && pplStand && pplStand.length) {
+        const trPos = route.at(driver.m);
+        const trX = trPos[0], trZ = trPos[1];
+        for (let i = 0; i < pplStand.length; i += 12) {
+          const px = pplStand[i], pz = pplStand[i + 2];
+          const dx = trX - px, dz = -trZ - pz;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 1.2 && dist < 14) {
+            pplStand[i + 3] = Math.atan2(dx, -dz);
+            pplStand[i] += (dx / dist) * dtReal * 0.75;
+            pplStand[i + 2] += (dz / dist) * dtReal * 0.75;
+            if (pplStand[i + 6] < 0) pplStand[i + 6] = 0;
+            pplStand[i + 6] += dtReal * 3.5;
+          } else if (dist <= 1.2 && pplStand[i + 4] > 0.05) {
+            pplStand[i + 4] = Math.max(0, pplStand[i + 4] - dtReal * 1.5);
+          }
+        }
+      }
+    }
+
+    // Multi-modal interaction prompt detection
+    state.prompt = null;
+    const trPos = route.at(driver.m);
+    const trX = trPos[0], trN = -trPos[1];
+    if (state.person && state.person.active) {
+      const p = state.person;
+      const distTrain = Math.hypot(p.x - trX, p.n - trN);
+      if (distTrain < 7.5 && Math.abs(driver.v) < 1.0) {
+        state.prompt = { key: "E", text: tt("Felszállás a vonatra", "Board train"), action: "board_train" };
+      } else if (traffic && traffic.trains) {
+        for (const tr of traffic.trains) {
+          if (tr === playerTrain) continue;
+          const pos = route.at(tr.m);
+          if (Math.hypot(p.x - pos[0], p.n - (-pos[1])) < 7.5 && Math.abs(tr.v) < 1.0) {
+            state.prompt = { key: "E", text: tt(`Felszállás: ${tr.name || "vonat"}`, `Board train: ${tr.name || "train"}`), action: "board_ai_train", train: tr };
+            break;
+          }
+        }
+      }
+      if (!state.prompt && trams && trams.nearest) {
+        const nx = trams.nearest(state.hour * 3600, p.x, p.n);
+        if (nx && nx.dist < 7.5) {
+          const r = trams.routes[nx.ri];
+          const mHu = r && r.mode === "bus" ? "BKK busz" : r && r.mode === "trolley" ? "trolibusz" : "villamos";
+          const mEn = r && r.mode === "bus" ? "BKK bus" : r && r.mode === "trolley" ? "trolleybus" : "tram";
+          const rName = r ? `${r.ref} ${mHu}` : "villamos";
+          const rNameEn = r ? `${mEn} ${r.ref}` : "tram";
+          state.prompt = { key: "E", text: tt(`Felszállás: ${rName}`, `Board ${rNameEn}`), action: "board_tram", ri: nx.ri, dep: nx.dep };
+        }
+      }
+      if (!state.prompt && state.car && Math.hypot(p.x - state.car.x, p.n - state.car.n) < 6.5) {
+        state.prompt = { key: "E", text: tt("Beszállás az autóba", "Enter car"), action: "board_car" };
+      }
+      if (!state.prompt && roadTraffic && roadTraffic.vehicles) {
+        for (const v of roadTraffic.vehicles) {
+          const q = roadTraffic.place(v);
+          if (Math.hypot(p.x - q.x, p.n - q.z) < 6.5) {
+            state.prompt = { key: "E", text: tt("Autó vezetése", "Drive car"), action: "board_traffic_car", veh: v, pos: q };
+            break;
+          }
+        }
+      }
+    } else if (state.car && state.car.active) {
+      if (Math.abs(state.car.v) < 0.6) {
+        state.prompt = { key: "E", text: tt("Kiszállás az autóból", "Exit car"), action: "exit_car" };
+      }
+    } else if (state.tram) {
+      if (Math.abs(state.tram.v || 0) < 0.6) {
+        state.prompt = { key: "E", text: tt("Leszállás a megállóban", "Step out at tram stop"), action: "exit_tram" };
+      }
+    } else if (inCab) {
+      if (Math.abs(driver.v) < 0.6) {
+        state.prompt = { key: "E", text: tt("Leszállás a peronra", "Step out onto platform"), action: "exit_train" };
+      }
     }
 
     if (state.panel) {
       const D = state.dispatch;
-      const hit = { route, traffic, driver, clockSec: state.hour * 3600,
-                    view: state.panelView, lateness: state.lateness,
-                    dispatching: D ? { left: Math.max(0, D.end - state.hour * 3600), mine: traffic.late.wait || 0,
-                                       auto: D.shadow.late.wait || 0, broken: traffic.breakdown && traffic.breakdown.train } : null };
+      const hit = {
+        route, traffic, driver, clockSec: state.hour * 3600,
+        view: state.panelView, lateness: state.lateness,
+        dispatching: D ? {
+          left: Math.max(0, D.end - state.hour * 3600), mine: traffic.late.wait || 0,
+          auto: D.shadow.late.wait || 0, broken: traffic.breakdown && traffic.breakdown.train
+        } : null
+      };
       drawPanel(hx, hud, hit);
       state.hit = hit;
     } else {
       drawHud(hx, hud, { route, driver, vp, camEye, pal, sp, fps, traffic, playerTrain, fwd, state, inCab },
-              { imgMap, routeData, mapMeta, geo: geoToFrame });
+        { imgMap, routeData, mapMeta, geo: geoToFrame });
     }
     // a photograph is taken here, straight after the picture is drawn: the
     // drawing buffer is cleared once the frame is handed to the page
@@ -5605,14 +6889,44 @@ export async function boot(assets) {
   // is, and there is no other way to ask from outside.
   const multiRoute = new MultiRoute();
   multiRoute.register(lineLine, route);
-  window.SIM = { grass: () => grass, streams: () => streams, streetBits: () => streetBits, tick, step: stepFrames, foliage, blastTrains, aiWrecks, solids, lakes: lakeLevels, kisvasut: () => kisvasut, trams: () => trams, demAt, vfx, carModels: () => carModels, railDistAt, res: RES, driver, route, state, data: routeData, stations: stn, PLANES, roadWays, city: () => city, carSurf, cityTiles: () => city,
-                 demAt, coverAt, multiRoute,
-                 unified: { frame: UNIFIED_FRAME, localToUnified, unifiedToLocal, geoToUnified, unifiedToGeo, offsets: LINE_OFFSETS },
-                 traffic, playerTrain, sound, roadTraffic, trainSide,
-                 riverTraffic,
-                 dyn: () => ({ trains: trainDyn.count, signals: sigDyn.count,
-                               crossings: xingDyn.count, cars: carDyn.count,
-                               vehicles: roadTraffic.vehicles.length,
-                               ships: shipDyn.count,
-                               ferries: riverTraffic.ferries.length }) };
+  // Asynchronously register the other regional lines into MultiRoute
+  const DATA_DIR = window.DATA_BASE || "data/";
+  for (const lid of ["line70", "line2", "s21"]) {
+    if (lid === lineLine) continue;
+    const rFile = lid === "line70" ? "route.json" : `route_${lid}.json`;
+    fetch(DATA_DIR + rFile)
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) multiRoute.register(lid, new Route(d)); })
+      .catch(() => { });
+  }
+
+  function switchLine(targetLineId) {
+    if (!["line70", "line2", "s21"].includes(targetLineId)) return;
+    const prefs = loadPrefs();
+    prefs.line = targetLineId;
+    savePrefs(prefs);
+    const q = new URLSearchParams(window.location.search);
+    q.set("line", targetLineId);
+    q.delete("mission");
+    q.delete("at");
+    window.location.search = q.toString();
+  }
+  window.__switchLine = switchLine;
+
+  window.SIM = {
+    grass: () => grass, streams: () => streams, streetBits: () => streetBits, tick, step: stepFrames, foliage, blastTrains, aiWrecks, solids, lakes: lakeLevels, kisvasut: () => kisvasut, trams: () => trams, demAt, vfx, carModels: () => carModels, railDistAt, res: RES, driver, route, state, data: routeData, stations: stn, PLANES, roadWays, city: () => city, carSurf, cityTiles: () => city,
+    demAt, coverAt, multiRoute, switchLine,
+    unified: { frame: UNIFIED_FRAME, localToUnified, unifiedToLocal, geoToUnified, unifiedToGeo, geoToLocal, localToGeo, offsets: LINE_OFFSETS },
+    traffic, playerTrain, sound, roadTraffic, trainSide,
+    riverTraffic, setRefPhoto,
+    shadowMap: () => shadowMap,
+    triggerImpact: (x, n, power = 1.2) => triggerDestructionImpact(x, (demAt(x, n) || 105), n, power, { planeCrash: true }),
+    dyn: () => ({
+      trains: trainDyn.count, signals: sigDyn.count,
+      crossings: xingDyn.count, cars: carDyn.count,
+      vehicles: roadTraffic.vehicles.length,
+      ships: shipDyn.count,
+      ferries: riverTraffic.ferries.length
+    })
+  };
 }

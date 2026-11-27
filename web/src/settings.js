@@ -51,6 +51,11 @@ export function bindSettings(state, {
       const o = document.getElementById("danOut");
       if (o) o.textContent = (state.danube >= 0 ? "+" : "\u2212") + Math.abs(state.danube).toFixed(1) + " m";
     }],
+    ["waterSpeedSlider", el => {
+      state.waterSpeed = +el.value;
+      const o = document.getElementById("waterSpeedOut");
+      if (o) o.textContent = state.waterSpeed.toFixed(1) + "\u00d7";
+    }],
     // Élesség: the internal resolution (main.js resize). This was bound to
     // "sharpSel", an element that does not exist, so the slider did nothing.
     ["resSlider", el => {
@@ -116,6 +121,19 @@ export function bindSettings(state, {
   }
   // how far the near trees are leaves (foliage.js); 0 is the old automatic
   // 120 or 190 m by the quality. Lite (phones) stays at 70 m whatever this says.
+  {
+    const el = document.getElementById("gfxShadow");
+    if (el) {
+      const p0 = loadPrefs();
+      if (p0.gfx && p0.gfx.shadows != null) el.value = String(p0.gfx.shadows);
+      else if (document.body.classList.contains("touch")) el.value = "0";
+      state.gfx.shadows = +el.value;
+      el.addEventListener("change", () => {
+        state.gfx.shadows = +el.value;
+        const p = loadPrefs(); p.gfx = p.gfx || {}; p.gfx.shadows = +el.value; savePrefs(p);
+      });
+    }
+  }
   {
     const el = document.getElementById("gfxLeafR");
     if (el) {
@@ -410,6 +428,131 @@ export function bindSettings(state, {
     state.cab = false; state.follow = false; state.followIdx = -1;
     if (state.person) state.person.active = false;
   });
+
+  // Curated Experiences (one-click living diorama moments; keeps Sandbox & Hero intact)
+  const setDayWx = (day, hour, wxId) => {
+    const ds = document.getElementById("daySlider");
+    if (ds) { ds.value = day; ds.dispatchEvent(new Event("input")); }
+    setHour(hour);
+    const wc = document.getElementById("wxChange");
+    if (wc && wc.checked) { wc.checked = false; state.wxChanging = false; }
+    if (window.__setWeather) window.__setWeather(wxId);
+    const ws = document.getElementById("wxSit");
+    if (ws) ws.value = wxId;
+  };
+  const clearOtherModes = () => {
+    state.car = null; state.plane = null; state.tram = null; state.drone = null;
+    state.fly = null; state.passenger = null; state.follow = false; state.followIdx = -1;
+    state.tour = null; state.tramBar = false;
+    if (state.person) state.person.active = false;
+  };
+  document.querySelectorAll(".mExpBtn[data-exp]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const exp = btn.dataset.exp;
+      setHubCardOn("");
+      if (exp === "danube") {
+        const st = routeData.stops.find(s => /Nagymaros|Vác/i.test(s.name))
+                || stopsUp[Math.min(5, stopsUp.length - 1)] || stopsUp[0];
+        clearOtherModes();
+        setDayWx(172, 19.25, "gomolyos");
+        if (selMode) selMode.value = "auto";
+        start(1, st.km, "auto", quickScenario, "custom", 19.25);
+        state.tour = { t: 0, i: -1 };
+        state.manual = false;
+        state.messages = state.messages || [];
+        state.messages.push({ text: tt("🌅 Dunakanyar Naplemente — Kilátás mód", "🌅 Danube Bend Sunset — Sightseeing view"), t: 4.5, tone: "good" });
+      } else if (exp === "tram") {
+        clearOtherModes();
+        setDayWx(160, 17.5, "anticiklon");
+        if (window.__toggleMenu) window.__toggleMenu(false);
+        if (window.SIM && SIM.trams) {
+          const trm = SIM.trams();
+          const nx = trm ? (trm.nearest(17.5 * 3600, 21205, 6040) || trm.nearest(17.5 * 3600, 1500, 1200)) : null;
+          if (nx) state.tram = { ri: nx.ri, dep: nx.dep, out: true };
+        }
+        state.messages = state.messages || [];
+        state.messages.push({ text: tt("🚋 Körúti Villamosozás — C: kamera · Esc: vissza", "🚋 Grand Blvd Tram Ride — C: view · Esc: back"), t: 4.5, tone: "good" });
+      } else if (exp === "park_hero") {
+        clearOtherModes();
+        setDayWx(155, 16.5, "gomolyos");
+        if (window.__toggleMenu) window.__toggleMenu(false);
+        const pinX = 23850, pinN = 6200;
+        const gyRaw = (window.SIM && SIM.demAt) ? SIM.demAt(pinX, pinN) : 108.5;
+        const gy = Number.isFinite(gyRaw) ? gyRaw : 108.5;
+        state.person = {
+          x: pinX, n: pinN, y: gy + 0.2,
+          yaw: 0.8, pitch: -0.08, v: [0, 0, 0],
+          onGround: true, flying: false,
+          charIdx: state.selectedCharIdx || 0,
+          height: 1.82,
+          tintScale: 1.0,
+          heroAbilities: true,
+          walkDist: 0, phase: -1.0,
+          active: true, firstPerson: false
+        };
+        state.yaw = 0.8; state.pitch = -0.08;
+        state.cab = false;
+        state.messages = state.messages || [];
+        state.messages.push({
+          text: tt("🌳 Városligeti Séta & Hős · Space repülés · V karakter · Esc vissza",
+                   "🌳 Városliget Park & Hero · Space fly · V character · Esc back"),
+          t: 4.5, tone: "good"
+        });
+      } else if (exp === "night_storm") {
+        clearOtherModes();
+        setDayWx(195, 21.5, "zivatar");
+        if (selMode) selMode.value = "auto";
+        start(1, stopsUp[0].km, "auto", quickScenario, "storm", 21.5);
+        state.cab = true; state.tour = null; state.lights = 2; state.wiper = 2; state.wiperAuto = false;
+        state.messages = state.messages || [];
+        state.messages.push({ text: tt("⛈️ Éjszakai Vihar Expressz — Fényszóró & ablaktörlő aktív", "⛈️ Night Storm Express — Headlights & wipers active"), t: 4.5, tone: "good" });
+      }
+    });
+  });
+
+  // Release DOM focus from settings/menu controls so subsequent keyboard inputs
+  // (Space, WASD, Arrows, C, etc.) go straight to the simulation instead of
+  // adjusting sliders, toggles, or buttons.
+  const returnFocusToGame = () => {
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && ae.tagName !== "CANVAS") {
+      if (ae.tagName === "TEXTAREA" || (ae.tagName === "INPUT" && (ae.type === "text" || ae.type === "search" || ae.type === "number"))) return;
+      ae.blur();
+    }
+    const cv = document.getElementById("gl");
+    if (cv && typeof cv.focus === "function") {
+      if (!cv.hasAttribute("tabindex")) cv.setAttribute("tabindex", "-1");
+      cv.focus({ preventScroll: true });
+    }
+  };
+  for (const cid of ["panel", "menu", "settings"]) {
+    const box = document.getElementById(cid);
+    if (!box) continue;
+    box.addEventListener("change", e => {
+      if (e.target && e.target.matches("input, select, button")) {
+        e.target.blur();
+        returnFocusToGame();
+      }
+    });
+    box.addEventListener("click", e => {
+      const btn = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (btn) {
+        requestAnimationFrame(() => { btn.blur(); returnFocusToGame(); });
+      }
+    });
+    for (const ev of ["pointerup", "mouseup", "touchend"]) {
+      box.addEventListener(ev, e => {
+        if (e.target && e.target.matches('input[type="range"], input[type="checkbox"], select, button')) {
+          const el = e.target;
+          requestAnimationFrame(() => { el.blur(); returnFocusToGame(); });
+        }
+      });
+    }
+  }
+  const glCanvas = document.getElementById("gl");
+  if (glCanvas) {
+    glCanvas.addEventListener("pointerdown", () => returnFocusToGame());
+  }
 
   // Auto-start if URL parameters exist
   if (params.has("scenario") && onStartRun) {

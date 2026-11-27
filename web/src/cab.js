@@ -246,8 +246,11 @@ function roundRect(c, x, y, w, h, r) {
 // All share a sun blind, parked wipers, a rubber seal round the glass, side
 // windows with frames, a grab rail and the mirror outside. The instrument
 // face (faceA..D) stays where it was: clicks on the desk map through it.
+const CAB_BUF = { V: new FBuf(7200), C: new FBuf(7200), U: new FBuf(4800) };
+
 export function buildCab(eye, fwd, right, up, stock = "KISS") {
-  const V = new FBuf(), C = new FBuf(), U = [];
+  CAB_BUF.V.reset(); CAB_BUF.C.reset(); CAB_BUF.U.reset();
+  const V = CAB_BUF.V, C = CAB_BUF.C, U = CAB_BUF.U;
   const P = (r, u, f) => [
     eye[0] + right[0]*r + up[0]*u + fwd[0]*f,
     eye[1] + right[1]*r + up[1]*u + fwd[1]*f,
@@ -347,8 +350,8 @@ export function buildCab(eye, fwd, right, up, stock = "KISS") {
   quad(P(-HW, -1.16, 0.42), P(HW, -1.16, 0.42),
        P(HW, BOT, 0.36), P(-HW, BOT, 0.36), floorC);
 
-  return { verts: V.arr(), cols: C.arr(),
-           uvs: new Float32Array(U), count: V.length / 3,
+  return { verts: V.view(), cols: C.view(),
+           uvs: U.view(), count: V.length / 3,
            // the instrument face, so a click can be turned into a pixel:
            // p = A + u*(B-A) + v*(D-A), and the canvas is the same u,v
            face: [faceA, faceB, faceC, faceD] };

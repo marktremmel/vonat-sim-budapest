@@ -47,15 +47,16 @@ import hashlib, json, os, sys
 import numpy as np
 from PIL import Image, ImageFilter
 
-# the same names as tools/facade_zones.py FAMILIES (the shader's order); the
-# atlas itself can hold them in any order, facade_kit.json says where
+# the same names as tools/facade_zones.py FAMILIES (plus mav_station at index 14);
+# the atlas itself can hold them in any order, facade_kit.json says where
 FAMILIES = (("tenement", "stack"), ("interwar", "stack"), ("cube", "two"), ("village", "strips"),
             ("villa", "two"), ("mav", "strips"), ("oldtown", "two"), ("garden", "two"),
-            ("civic", "stack"), ("szocreal", "stack"))
+            ("civic", "stack"), ("szocreal", "stack"), ("lakopark", "stack"), ("teglablokk", "stack"),
+            ("hall", "stack"), ("panel", "stack"), ("mav_station", "two"))
 ART = os.path.join("art", "facade_kit")
 CW, CH, BAYS = 64, 80, 4          # cell size and bays per block
 BW, BH = CW * BAYS, CH * 3        # block size
-PER_ROW, MAX = 8, 24              # MAX sheets per family; the whole atlas must stay within MAX_H
+PER_ROW, MAX = 16, 24             # MAX sheets per family; 16 per row = 4096 px wide, within MAX_H
 MAX_H = 4096                      # WebGL's guaranteed texture size on phones
 ATLAS_W = BW * PER_ROW
 WALL_LUM = 0.78                   # the wall's brightness after levelling
@@ -334,12 +335,17 @@ def main():
     os.makedirs("web/data", exist_ok=True)
     col.save("web/data/facade_kit.webp", "WEBP", quality=88)
     msk.save("web/data/facade_kit_mask.png", optimize=True)
+    lite_size = (max(1, size[0] // 2), max(1, size[1] // 2))
+    col.resize(lite_size, Image.LANCZOS).save("web/data/facade_kit_lite.webp", "WEBP", quality=84)
+    msk.resize(lite_size, Image.BILINEAR).save("web/data/facade_kit_mask_lite.png", optimize=True)
     json.dump({"sheets": len(work), "families": fams, "cell": [CW, CH], "bays": BAYS,
-               "perRow": PER_ROW, "atlas": list(size), "wallLum": WALL_LUM},
+               "perRow": PER_ROW, "atlas": list(size), "liteAtlas": list(lite_size), "wallLum": WALL_LUM},
               open("web/data/facade_kit.json", "w"))
     kb = lambda p: os.path.getsize(p) // 1024
     print(f"web/data/facade_kit.webp {size[0]}x{size[1]} {kb('web/data/facade_kit.webp')} KB, "
-          f"_mask.png {kb('web/data/facade_kit_mask.png')} KB, {len(work)} sheets")
+          f"_mask.png {kb('web/data/facade_kit_mask.png')} KB, "
+          f"lite {lite_size[0]}x{lite_size[1]} ({kb('web/data/facade_kit_lite.webp')}+{kb('web/data/facade_kit_mask_lite.png')} KB), "
+          f"{len(work)} sheets")
 
 
 if __name__ == "__main__":

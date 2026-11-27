@@ -255,6 +255,9 @@ export function buildCorridor(pts, demAt, coverAt, stride = 1, bridges = [], und
       // (over a tunnel there is no ballast up on the hill: the land cover's colour)
       // and the cover of the hillside 124 m out, not the railway land's grey
       const tun = inTunnel(P[i][3]), je = off < 0 ? 0 : nLat - 1;
+      if (!tun && Math.abs(off) >= 10.5 &&
+          (coverAt(A[j*4], A[j*4+2]) === 9 || coverAt(A[(j+1)*4], A[(j+1)*4+2]) === 9 ||
+           coverAt(B[j*4], B[j*4+2]) === 9 || coverAt(B[(j+1)*4], B[(j+1)*4+2]) === 9)) continue;
       const col = tun ? corridorColour(Math.sign(off || 1) * 60, coverAt, A[je*4], A[je*4+2])
                       : corridorColour(off, coverAt, A[j*4], A[j*4+2]);
       const pick = [[A,j],[B,j],[A,j+1],[A,j+1],[B,j],[B,j+1]];
@@ -440,6 +443,338 @@ export function prepareUnderpasses(ways, widths, demAt, railDistAt) {
 // 290 m span), the road layer must not stand its own piers in the river.
 let noPierAt = null;
 export function setNoPierAt(fn) { noPierAt = fn; }
+
+const ROAD_SPATIAL_CACHE = new WeakMap();
+const TRAM_GRID_CACHE = new WeakMap();
+const SPATIAL_CELL = 24;
+
+function insertSegCells(grid, minX, maxX, minY, maxY, ax, ay, bx, by, seg) {
+  const stepX = Math.floor(maxX / SPATIAL_CELL) - Math.floor(minX / SPATIAL_CELL) + 1;
+  const stepY = Math.floor(maxY / SPATIAL_CELL) - Math.floor(minY / SPATIAL_CELL) + 1;
+  if (stepX * stepY <= 16) {
+    const cx0 = Math.floor(minX / SPATIAL_CELL), cx1 = Math.floor(maxX / SPATIAL_CELL);
+    const cy0 = Math.floor(minY / SPATIAL_CELL), cy1 = Math.floor(maxY / SPATIAL_CELL);
+    for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {
+      const k = cx + "," + cy;
+      let a = grid.get(k); if (!a) { a = []; grid.set(k, a); }
+      a.push(seg);
+    }
+    return;
+  }
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 12));
+  const seenCell = new Set();
+  for (let i = 0; i <= n; i++) {
+    const x = ax + (bx - ax) * i / n, y = ay + (by - ay) * i / n;
+    const cx = Math.floor(x / SPATIAL_CELL), cy = Math.floor(y / SPATIAL_CELL);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const k = (cx + dx) + "," + (cy + dy);
+      if (seenCell.has(k)) continue;
+      seenCell.add(k);
+      let a = grid.get(k); if (!a) { a = []; grid.set(k, a); }
+      a.push(seg);
+    }
+  }
+}
+
+function getRoadSpatial(demAt, ways, widths) {
+  let state = (typeof demAt === "function" || (typeof demAt === "object" && demAt !== null))
+    ? ROAD_SPATIAL_CACHE.get(demAt) : null;
+  if (!state) {
+    state = { seen: new WeakSet(), wayGrid: new Map(), brGrid: new Map() };
+    if (typeof demAt === "function" || (typeof demAt === "object" && demAt !== null))
+      ROAD_SPATIAL_CACHE.set(demAt, state);
+  }
+  for (const w of ways) {
+    if (!w || state.seen.has(w) || !w.pts || w.pts.length < 2) continue;
+    state.seen.add(w);
+    const baseW = widths[w.cls] || 4;
+    const hw = w.lanes ? Math.max(baseW, w.lanes * 3.25) * 0.5 : baseW * 0.5;
+    const isBr = !!(w.bridge && w.bridge !== 3 && w.cls <= 4);
+    for (let i = 0; i < w.pts.length - 1; i++) {
+      const [ax, ay] = w.pts[i], [bx, by] = w.pts[i + 1];
+      const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+      if (L < 0.2) continue;
+      const ux = dx / L, uy = dy / L;
+      const seg = { ax, ay, bx, by, dx, dy, l2: dx * dx + dy * dy, ux, uy, hw, w };
+      const minX = Math.min(ax, bx), maxX = Math.max(ax, bx);
+      const minY = Math.min(ay, by), maxY = Math.max(ay, by);
+      insertSegCells(state.wayGrid, minX, maxX, minY, maxY, ax, ay, bx, by, seg);
+      if (isBr) insertSegCells(state.brGrid, minX, maxX, minY, maxY, ax, ay, bx, by, seg);
+    }
+  }
+  return state;
+}
+
+function segClosest(px, py, s) {
+  const t = Math.max(0, Math.min(1, ((px - s.ax) * s.dx + (py - s.ay) * s.dy) / s.l2));
+  const qx = s.ax + s.dx * t, qy = s.ay + s.dy * t;
+  return { qx, qy, d: Math.hypot(qx - px, qy - py), t };
+}
+
+function hitsOtherRoad(wayGrid, px, py, ownWay) {
+  const cx = Math.floor(px / SPATIAL_CELL), cy = Math.floor(py / SPATIAL_CELL);
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const arr = wayGrid.get((cx + dx) + "," + (cy + dy));
+    if (!arr) continue;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      if (s.w === ownWay || s.w.cls > 4) continue;
+      if (segClosest(px, py, s).d < s.hw + 1.2) return true;
+    }
+  }
+  return false;
+}
+
+function oppositeOneWaySide(wayGrid, px, py, ux, uy, nx, ny, ownWay) {
+  if (!ownWay.oneway) return null;
+  let bestD = 22.0, bestLat = null;
+  const cx = Math.floor(px / SPATIAL_CELL), cy = Math.floor(py / SPATIAL_CELL);
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const arr = wayGrid.get((cx + dx) + "," + (cy + dy));
+    if (!arr) continue;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      if (s.w === ownWay || s.w.cls > 4 || !s.w.oneway) continue;
+      if (ux * s.ux + uy * s.uy > -0.5) continue;
+      const c = segClosest(px, py, s);
+      if (c.d < bestD) {
+        bestD = c.d;
+        bestLat = (c.qx - px) * nx + (c.qy - py) * ny;
+      }
+    }
+  }
+  return bestLat;
+}
+
+function nearRoadBridge(brGrid, px, py, maxD = 15) {
+  const cx = Math.floor(px / SPATIAL_CELL), cy = Math.floor(py / SPATIAL_CELL);
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const arr = brGrid.get((cx + dx) + "," + (cy + dy));
+    if (!arr) continue;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      if (segClosest(px, py, s).d < maxD) return true;
+    }
+  }
+  return false;
+}
+
+function underRoadBridge(brGrid, px, py, groundAt) {
+  const cx = Math.floor(px / SPATIAL_CELL), cy = Math.floor(py / SPATIAL_CELL);
+  const g = groundAt(px, py);
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const arr = brGrid.get((cx + dx) + "," + (cy + dy));
+    if (!arr) continue;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      if (segClosest(px, py, s).d < s.hw + 3.0) {
+        if (!s.w.deckAt || s.w.deckAt(px, py) > g + 1.0) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function bridgeCrossesRoad(wayGrid, gw, free) {
+  const gwSet = new Set(gw);
+  for (const w of gw) {
+    for (let i = 0; i < w.pts.length - 1; i++) {
+      const [ax, ay] = w.pts[i], [bx, by] = w.pts[i + 1];
+      const dx = bx - ax, dy = by - ay;
+      if (dx * dx + dy * dy < 0.04) continue;
+      const cx0 = Math.floor(Math.min(ax, bx) / SPATIAL_CELL) - 1;
+      const cx1 = Math.floor(Math.max(ax, bx) / SPATIAL_CELL) + 1;
+      const cy0 = Math.floor(Math.min(ay, by) / SPATIAL_CELL) - 1;
+      const cy1 = Math.floor(Math.max(ay, by) / SPATIAL_CELL) + 1;
+      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) {
+        const arr = wayGrid.get(cx + "," + cy);
+        if (!arr) continue;
+        for (let k = 0; k < arr.length; k++) {
+          const s = arr[k];
+          if (gwSet.has(s.w)) continue;
+          if (s.w.bridge && s.w.bridge !== 3) continue;
+          if (s.w.cls > 4 && s.w.bridge !== 3) continue;
+          const denom = dx * (s.by - s.ay) - dy * (s.bx - s.ax);
+          if (Math.abs(denom) < 1e-6) continue;
+          const t = ((s.ax - ax) * (s.by - s.ay) - (s.ay - ay) * (s.bx - s.ax)) / denom;
+          const u = ((s.ax - ax) * dy - (s.ay - ay) * dx) / denom;
+          if (t >= -0.02 && t <= 1.02 && u >= -0.02 && u <= 1.02) {
+            const ix = ax + t * dx, iy = ay + t * dy;
+            if (s.w.bridge === 3 || free.every(e => Math.hypot(ix - e[0], iy - e[1]) > 2.5)) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function findInnerBridgePartner(brGrid, way, ax, ay, bx, by, ux, uy, nx, ny, sg, hw) {
+  const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+  const cx = Math.floor(mx / SPATIAL_CELL), cy = Math.floor(my / SPATIAL_CELL);
+  const cands = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const arr = brGrid.get((cx + dx) + "," + (cy + dy));
+    if (!arr) continue;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      if (s.w === way || s.w.cls > 4) continue;
+      if (Math.abs(ux * s.ux + uy * s.uy) > 0.65) cands.push(s);
+    }
+  }
+  if (!cands.length) return null;
+  const sx = nx * sg, sy = ny * sg;
+  let best = null, bestDist = 21.0;
+  for (let d = 2; d <= 20; d += 2) {
+    const px = mx + sx * d, py = my + sy * d;
+    for (let i = 0; i < cands.length; i++) {
+      const s = cands[i];
+      const cp = segClosest(px, py, s);
+      if (cp.d > s.hw + 1.5) continue;
+      const cm = segClosest(mx, my, s);
+      const qx = cm.qx - mx, qy = cm.qy - my, dCenter = Math.hypot(qx, qy);
+      if (dCenter < 1.8 || dCenter > 20.5) continue;
+      const lat = qx * sx + qy * sy;
+      if (lat / dCenter <= 0.70) continue;
+      if (lat < Math.max(1.8, Math.abs(hw - s.hw) + 0.5)) continue;
+      if (dCenter < bestDist) {
+        bestDist = dCenter;
+        best = { hw2: s.hw, innerGap: Math.max(0, dCenter - hw - s.hw) };
+      }
+    }
+  }
+  return best;
+}
+
+function nearTramTrack(cx, cy, minD) {
+  const tr = typeof window !== "undefined" && window.__trams;
+  if (!tr || !tr.routes || !tr.routes.length) return false;
+  let grid = TRAM_GRID_CACHE.get(tr.routes);
+  if (!grid) {
+    grid = new Map();
+    for (const r of tr.routes) {
+      const P = r.P;
+      if (!P || P.length < 2) continue;
+      for (let i = 0; i < P.length - 1; i++) {
+        const ax = P[i][0], ay = P[i][1], bx = P[i + 1][0], by = P[i + 1][1];
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        if (l2 < 0.04) continue;
+        const seg = { ax, ay, bx, by, dx, dy, l2 };
+        insertSegCells(grid, Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by), ax, ay, bx, by, seg);
+      }
+    }
+    TRAM_GRID_CACHE.set(tr.routes, grid);
+  }
+  const gx = Math.floor(cx / SPATIAL_CELL), gy = Math.floor(cy / SPATIAL_CELL);
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const arr = grid.get((gx + dx) + "," + (gy + dy));
+    if (!arr) continue;
+    for (let i = 0; i < arr.length; i++) {
+      if (segClosest(cx, cy, arr[i]).d < minD) return true;
+    }
+  }
+  return false;
+}
+
+function emitOrientedBox(quad, cx, cy, fx, fy, hl, hw, y0, y1, col) {
+  const nx = -fy, ny = fx;
+  const p = (sl, sw, y) => [cx + fx * sl + nx * sw, y, cy + fy * sl + ny * sw];
+  const a0 = p(-hl, -hw, y0), a1 = p(hl, -hw, y0), a2 = p(hl, hw, y0), a3 = p(-hl, hw, y0);
+  const b0 = p(-hl, -hw, y1), b1 = p(hl, -hw, y1), b2 = p(hl, hw, y1), b3 = p(-hl, hw, y1);
+  quad(a0, a1, b1, b0, col);
+  quad(a1, a2, b2, b1, col);
+  quad(a2, a3, b3, b2, col);
+  quad(a3, a0, b0, b3, col);
+  quad(b0, b1, b2, b3, col);
+}
+
+const PED_COATS = [
+  [0.14, 0.16, 0.22], [0.42, 0.14, 0.16], [0.22, 0.23, 0.25],
+  [0.24, 0.30, 0.20], [0.56, 0.44, 0.22], [0.68, 0.65, 0.58],
+];
+
+function emitBridgePedestrian(quad, cx, cy, baseY, fx, fy, seed) {
+  const h = 1.66 + (seed % 7) * 0.025;
+  const legH = h * 0.47, bodyH = h * 0.37, headH = h * 0.14;
+  const nx = -fy, ny = fx;
+  const stride = ((seed % 3) - 1) * 0.09;
+  const pants = [0.14, 0.15, 0.18], skin = [0.82, 0.67, 0.56], hair = [0.18, 0.13, 0.10];
+  const coat = PED_COATS[seed % PED_COATS.length];
+  emitOrientedBox(quad, cx + fx * stride - nx * 0.09, cy + fy * stride - ny * 0.09, fx, fy, 0.07, 0.06, baseY, baseY + legH, pants);
+  emitOrientedBox(quad, cx - fx * stride + nx * 0.09, cy - fy * stride + ny * 0.09, fx, fy, 0.07, 0.06, baseY, baseY + legH, pants);
+  emitOrientedBox(quad, cx, cy, fx, fy, 0.12, 0.20, baseY + legH, baseY + legH + bodyH, coat);
+  emitOrientedBox(quad, cx, cy, fx, fy, 0.10, 0.10, baseY + legH + bodyH, baseY + legH + bodyH + headH, skin);
+  emitOrientedBox(quad, cx - fx * 0.02, cy - fy * 0.02, fx, fy, 0.11, 0.11, baseY + legH + bodyH + headH * 0.65, baseY + legH + bodyH + headH * 1.15, hair);
+}
+
+function emitBridgeCyclist(quad, cx, cy, baseY, fx, fy, seed) {
+  const TIRE = [0.13, 0.13, 0.14];
+  const FRAME = (seed % 2 === 0) ? [0.76, 0.22, 0.18] : [0.20, 0.44, 0.72];
+  const JACKET = PED_COATS[(seed + 3) % PED_COATS.length];
+  const HELMET = (seed % 2 === 0) ? [0.90, 0.82, 0.18] : [0.88, 0.28, 0.18];
+  const SKIN = [0.82, 0.67, 0.56], PANTS = [0.15, 0.16, 0.19];
+  for (const ws of [-0.48, 0.48]) {
+    emitOrientedBox(quad, cx + fx * ws, cy + fy * ws, fx, fy, 0.28, 0.04, baseY + 0.02, baseY + 0.62, TIRE);
+  }
+  emitOrientedBox(quad, cx, cy, fx, fy, 0.42, 0.03, baseY + 0.46, baseY + 0.80, FRAME);
+  emitOrientedBox(quad, cx + fx * 0.34, cy + fy * 0.34, fx, fy, 0.05, 0.22, baseY + 0.88, baseY + 0.96, [0.24, 0.25, 0.27]);
+  emitOrientedBox(quad, cx - fx * 0.08, cy - fy * 0.08, fx, fy, 0.10, 0.13, baseY + 0.36, baseY + 0.90, PANTS);
+  emitOrientedBox(quad, cx + fx * 0.06, cy + fy * 0.06, fx, fy, 0.15, 0.19, baseY + 0.90, baseY + 1.42, JACKET);
+  emitOrientedBox(quad, cx + fx * 0.14, cy + fy * 0.14, fx, fy, 0.10, 0.10, baseY + 1.42, baseY + 1.60, SKIN);
+  emitOrientedBox(quad, cx + fx * 0.14, cy + fy * 0.14, fx, fy, 0.13, 0.12, baseY + 1.56, baseY + 1.68, HELMET);
+}
+
+function emitBridgeRailing(quad, ax, ay, bx, by, y0, y1, L, ux, uy, nx, ny, oOut, sg) {
+  const PLINTH = [0.48, 0.49, 0.50], MID_RAIL = [0.32, 0.35, 0.36], HANDRAIL = [0.36, 0.39, 0.40];
+  const oIn = oOut - sg * 0.10;
+  const P = (x, y, o, up, yb) => [x + nx * o, yb + up, y + ny * o];
+  const railBand = (oA, oB, u0, u1, col) => {
+    quad(P(ax, ay, oA, u0, y0), P(bx, by, oA, u0, y1), P(bx, by, oA, u1, y1), P(ax, ay, oA, u1, y0), col);
+    quad(P(ax, ay, oB, u0, y0), P(bx, by, oB, u0, y1), P(bx, by, oB, u1, y1), P(ax, ay, oB, u1, y0), col);
+    quad(P(ax, ay, oA, u1, y0), P(bx, by, oA, u1, y1), P(bx, by, oB, u1, y1), P(ax, ay, oB, u1, y0), col);
+  };
+  railBand(oOut, oIn, 0.0, 0.22, PLINTH);
+  railBand(oOut - sg * 0.02, oIn + sg * 0.02, 0.56, 0.64, MID_RAIL);
+  railBand(oOut, oIn - sg * 0.04, 1.02, 1.12, HANDRAIL);
+  const oWeb = oOut - sg * 0.04;
+  const oRib0 = oWeb - sg * 0.04, oRib1 = oWeb + sg * 0.04;
+  const nBay = Math.max(1, Math.round(L / 2.0));
+  for (let k = 0; k <= nBay; k++) {
+    const f = k / nBay, px = ax + (bx - ax) * f, py = ay + (by - ay) * f, yb = y0 + (y1 - y0) * f;
+    quad([px - ux * 0.06 + nx * oWeb, yb + 0.18, py - uy * 0.06 + ny * oWeb],
+         [px + ux * 0.06 + nx * oWeb, yb + 0.18, py + uy * 0.06 + ny * oWeb],
+         [px + ux * 0.06 + nx * oWeb, yb + 1.12, py + uy * 0.06 + ny * oWeb],
+         [px - ux * 0.06 + nx * oWeb, yb + 1.12, py - uy * 0.06 + ny * oWeb], HANDRAIL);
+    quad([px + nx * oRib0, yb + 0.18, py + ny * oRib0],
+         [px + nx * oRib1, yb + 0.18, py + ny * oRib1],
+         [px + nx * oRib1, yb + 1.12, py + ny * oRib1],
+         [px + nx * oRib0, yb + 1.12, py + ny * oRib0], HANDRAIL);
+    if (k < nBay) {
+      const f2 = (k + 1) / nBay, qx = ax + (bx - ax) * f2, qy = ay + (by - ay) * f2, qb = y0 + (y1 - y0) * f2;
+      quad([px + nx * oWeb, yb + 0.22, py + ny * oWeb], [px + nx * oWeb, yb + 0.28, py + ny * oWeb],
+           [qx + nx * oWeb, qb + 1.02, qy + ny * oWeb], [qx + nx * oWeb, qb + 0.96, qy + ny * oWeb], MID_RAIL);
+      quad([px + nx * oWeb, yb + 0.96, py + ny * oWeb], [px + nx * oWeb, yb + 1.02, py + ny * oWeb],
+           [qx + nx * oWeb, qb + 0.28, qy + ny * oWeb], [qx + nx * oWeb, qb + 0.22, qy + ny * oWeb], MID_RAIL);
+    }
+  }
+}
+
+function emitLifebuoy(quad, cx, cy, baseY, ux, uy, nx, ny, oRail, sg) {
+  const ORANGE = [0.92, 0.34, 0.12], BAND = [0.94, 0.94, 0.92];
+  const ob = oRail - sg * 0.09;
+  const rOut = 0.275, rIn = 0.145, yc = baseY + 0.62;
+  for (let k = 0; k < 8; k++) {
+    const a0 = k * Math.PI * 0.25 - Math.PI * 0.125;
+    const a1 = a0 + Math.PI * 0.25;
+    const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+    const col = (k % 2 === 0) ? BAND : ORANGE;
+    const pt = (r, c, s) => [cx + ux * (r * c) + nx * ob, yc + r * s, cy + uy * (r * c) + ny * ob];
+    quad(pt(rIn, c0, s0), pt(rOut, c0, s0), pt(rOut, c1, s1), pt(rIn, c1, s1), col);
+  }
+}
+
 export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
   // Where a road runs near the line it must sit on the CORRIDOR, not on the
   // raw DEM. The corridor is graded to rail level and the DEM is not, so the
@@ -456,6 +791,17 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
     if (!r || !isFinite(r.d) || r.d > SKIRT_OUT + ext || !isFinite(r.railY)) return dem;
     const st = isRaised(r.m), h = corridorHeight(r.d, r.railY - 0.05, dem, ext, st);
     return st && Math.abs(h - dem) > 3 ? dem : h;        // (as roadSurfaceAt)
+  };
+  // Pedestrian paths and park walkways sit flush with the true terrain (no
+  // 0.35 m demRidge embankment that turned sloped park paths into dark walls).
+  const footAt = (x, y) => {
+    const dem = demAt(x, y);
+    if (!railDistAt) return dem + 0.06;
+    const r = railDistAt(x, y);
+    if (!r || !isFinite(r.d) || r.d > 18 || !isFinite(r.railY)) return dem + 0.06;
+    const ext = shoulderOf(r), st = isRaised(r.m);
+    const h = corridorHeight(r.d, r.railY - 0.05, dem, ext, st);
+    return (st && Math.abs(h - dem) > 3 ? dem : h) + 0.06;
   };
   // and the road is laid thinner over the ballast than it is out in a field,
   // because at a crossing the asphalt is flush with the railhead
@@ -477,17 +823,17 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
       C.push(col[0], col[1], col[2]);
     }
   };
-  const strip = (ax, ay, bx, by, o0, o1, lift, col) => {
+  const strip = (ax, ay, bx, by, o0, o1, lift, col, foot = false) => {
     const dx = bx - ax, dy = by - ay;
     const L = Math.hypot(dx, dy);
     if (L < 0.3) return;
     const nx = -dy / L, ny = dx / L;
-    const P = (x, y, o) => [x + nx * o,
-                            groundAt(x + nx * o, y + ny * o)
-                              + (lift < 0
-                                 ? liftAt(x + nx * o, y + ny * o) + (lift + 1)
-                                 : lift),
-                            y + ny * o];
+    const P = (x, y, o) => {
+      const px = x + nx * o, py = y + ny * o;
+      const gy = foot ? footAt(px, py) + (lift < 0 ? (lift + 1) : lift)
+                      : groundAt(px, py) + (lift < 0 ? liftAt(px, py) + (lift + 1) : lift);
+      return [px, gy, py];
+    };
     const q = [P(ax, ay, o0), P(ax, ay, o1), P(bx, by, o1), P(bx, by, o0)];
     for (const k of [0, 1, 2, 0, 2, 3]) {
       V.push(q[k][0], q[k][1], -q[k][2]);
@@ -496,13 +842,14 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
   };
   // a cap at each end of every way: without them T-junctions leave a notch
   // and a village reads as a pile of disconnected sticks
-  const cap = (x, y, r, lift, col) => {
+  const cap = (x, y, r, lift, col, foot = false) => {
     const N = 6, base = [];
     for (let i = 0; i < N; i++) {
       const a = i / N * Math.PI * 2;
       base.push([x + Math.cos(a) * r, y + Math.sin(a) * r]);
     }
-    const cy_ = groundAt(x, y) + (lift < 0 ? liftAt(x, y) + (lift + 1) : lift);
+    const cy_ = foot ? footAt(x, y) + (lift < 0 ? (lift + 1) : lift)
+                     : groundAt(x, y) + (lift < 0 ? liftAt(x, y) + (lift + 1) : lift);
     for (let i = 0; i < N; i++) {
       const p1 = base[i], p2 = base[(i + 1) % N];
       for (const q of [[x, y], p1, p2]) {
@@ -526,15 +873,27 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
   const surfAt = (x, y) => groundAt(x, y) + liftAt(x, y);
   // no pavement on the ballast at a level crossing
   const nearRail = (x, y) => { if (!railDistAt) return false; const r = railDistAt(x, y); return !!r && r.d < 9; };
+  const { wayGrid, brGrid } = getRoadSpatial(demAt, ways, widths);
   {
     const br = ways.filter(w => w.bridge && w.bridge !== 3 && w.pts.length > 1);
     const parent = br.map((_, i) => i);
     const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
     const bucket = new Map();
-    const ends = [];                                    // [x, y, wayIndex]
+    const ends = [];                                    // [x, y, wayIndex, ox, oy]
+    const outDir = (pts, atEnd) => {
+      const a = pts[atEnd ? pts.length - 1 : 0];
+      for (let k = 1; k < pts.length; k++) {
+        const b = pts[atEnd ? pts.length - 1 - k : k];
+        const dx = a[0] - b[0], dy = a[1] - b[1], L = Math.hypot(dx, dy);
+        if (L > 0.5) return [dx / L, dy / L];
+      }
+      return [0, 0];
+    };
     br.forEach((w, i) => {
-      for (const p of [w.pts[0], w.pts[w.pts.length - 1]]) {
-        ends.push([p[0], p[1], i]);
+      for (const atEnd of [0, 1]) {
+        const p = w.pts[atEnd ? w.pts.length - 1 : 0];
+        const [ox, oy] = outDir(w.pts, atEnd);
+        ends.push([p[0], p[1], i, ox, oy]);
         for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
           const k = (Math.round(p[0] / 12) + dx) + "," + (Math.round(p[1] / 12) + dy);
           for (const j of bucket.get(k) || []) {
@@ -548,6 +907,42 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
         bucket.get(k0).push(i);
       }
     });
+    // Non-bridge vertex index so bridge ends split at a tile boundary don't look
+    // grounded merely by passing over a lower quay road underneath.
+    const nbrBucket = new Map();
+    for (const w of ways) {
+      if (w.bridge || w.pts.length < 2) continue;
+      for (const p of w.pts) {
+        const k = Math.round(p[0] / 10) + "," + Math.round(p[1] / 10);
+        let a = nbrBucket.get(k); if (!a) { a = []; nbrBucket.set(k, a); }
+        a.push(p);
+      }
+    }
+    const hasNonBridgeAt = (x, y, rad = 8) => {
+      const cx = Math.round(x / 10), cy = Math.round(y / 10);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        const a = nbrBucket.get((cx + dx) + "," + (cy + dy));
+        if (a) for (const q of a) if (Math.hypot(q[0] - x, q[1] - y) <= rad) return true;
+      }
+      return false;
+    };
+    const isWaterPt = (x, y) => {
+      if (!waterAt) return false;
+      const wy = waterAt(y), g = demAt(x, y);
+      return isFinite(wy) && isFinite(g) && g < wy + 2.2;
+    };
+    const isWaterNear = (x, y, rad = 18) => {
+      if (!waterAt) return false;
+      for (let ox = -rad; ox <= rad; ox += 6) for (let oy = -rad; oy <= rad; oy += 6) {
+        if (ox * ox + oy * oy <= rad * rad && isWaterPt(x + ox, y + oy)) return true;
+      }
+      return false;
+    };
+    const hitsWaterOutward = (e, maxD = 120) => {
+      if (!waterAt || (!e[3] && !e[4])) return false;
+      for (let d = 6; d <= maxD; d += 6) if (isWaterPt(e[0] + e[3] * d, e[1] + e[4] * d)) return true;
+      return false;
+    };
     const groups = new Map();
     br.forEach((w, i) => { const g = find(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(i); });
     // an end is free when no other way of the structure ends within 12 m
@@ -570,11 +965,27 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
       const free = endsOf.get(g) || [];
       let lowest = 1e9, wet = -1e9, rail = false, len = 0, railTop = -1e9, railRaised = false;
       const railPts = [];
+      const waterPts = [];
       for (const w of gw) {
         for (let i = 0; i < w.pts.length; i++) {
           const q = w.pts[i];
           lowest = Math.min(lowest, demAt(q[0], q[1]));
-          if (i) len += Math.hypot(q[0] - w.pts[i - 1][0], q[1] - w.pts[i - 1][1]);
+          if (i) {
+            const p = w.pts[i - 1];
+            const seg = Math.hypot(q[0] - p[0], q[1] - p[1]);
+            len += seg;
+            if (waterAt) {
+              const ns = Math.max(1, Math.ceil(seg / 6));
+              for (let s = 0; s <= ns; s++) {
+                const sx = p[0] + (q[0] - p[0]) * s / ns, sy = p[1] + (q[1] - p[1]) * s / ns;
+                const wy = waterAt(sy), gg = demAt(sx, sy);
+                if (isFinite(wy) && isFinite(gg) && gg < wy + 2.2) {
+                  wet = Math.max(wet, wy + 8.5);
+                  waterPts.push([sx, sy]);
+                }
+              }
+            }
+          }
         }
         if (w.bridge === 2) {
           rail = true;
@@ -594,44 +1005,89 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
             }
           }
         }
-        if (waterAt) {
-          const wy = waterAt(w.pts[Math.floor(w.pts.length / 2)][1]);
-          const low = Math.min(...w.pts.map(q => demAt(q[0], q[1])));
-          if (isFinite(wy) && low < wy + 0.5) wet = Math.max(wet, wy + 8.5);
-        }
       }
       // a single way this long is a mis-tagged road, not a bridge; a group can
       // be long (Megyeri híd with its viaducts is 1.9 km, and the ramps at
       // Margit híd join it to the embankment flyovers)
       if (gw.some(w => { let L = 0; for (let i = 1; i < w.pts.length; i++) L += Math.hypot(w.pts[i][0] - w.pts[i-1][0], w.pts[i][1] - w.pts[i-1][1]); return L > 2000; })) continue;
       if (len > 9000) continue;
+      // River bridges split at 1 km tile boundaries may land with one side's
+      // endpoints still near or on the bank before intersecting open water.
+      if (wet < -1e8 && waterAt && gw.some(w => w.cls <= 3)) {
+        for (const e of free) {
+          if (br[e[2]].cls > 3) continue;
+          const wyE = waterAt(e[1]), gE0 = demAt(e[0], e[1]);
+          if (!hasNonBridgeAt(e[0], e[1]) &&
+              ((isFinite(wyE) && isFinite(gE0) && gE0 < wyE + 3.8) ||
+               isWaterNear(e[0], e[1], 18) || hitsWaterOutward(e, 120))) {
+            if (isFinite(wyE)) wet = Math.max(wet, wyE + 8.5);
+          }
+        }
+      }
       const isWet = wet > -1e8;
-      const gE = free.map(e => {
-        const h = surfAt(e[0], e[1]);
-        // over water the bank is often a roof in the surface model: keep the
-        // ramp within reason of the deck
-        return isWet ? Math.max(wet - 9, Math.min(wet + 1.5, h)) : h;
-      });
-      const H = isWet ? wet
-              // (where raise_profile.py has put the line in a cutting, the
-              // ground says nothing about the rails: clear them by 7.4 m)
-              : Math.max(rail ? (railRaised ? railTop + 7.4 : Math.max(lowest + 7.4, railTop + 8.2)) : lowest + 5.2,
-                         gE.length ? Math.max(...gE) + 0.2 : lowest + 5.2);
-      const pts = gw.flatMap(w => w.pts);
-      const K = free.map((e, i) => {
-        const dmax = Math.max(...pts.map(q => Math.hypot(q[0] - e[0], q[1] - e[1])));
-        // over the railway the deck must be at full height BEFORE it reaches
-        // the tracks: OSM often maps only the span as the bridge, its ramps
-        // being ordinary road, so the ramp has to happen inside it
-        const toRail = railPts.length ? Math.min(...railPts.map(q => Math.hypot(q[0] - e[0], q[1] - e[1]))) - 6 : 1e9;
-        return Math.max(0.06, (H - gE[i]) / Math.max(10, Math.min(dmax * 0.45, toRail)));
-      });
-      const deckAt = (x, y) => {
-        let h = H;
-        for (let i = 0; i < free.length; i++)
-          h = Math.min(h, gE[i] + K[i] * Math.hypot(x - free[i][0], y - free[i][1]));
-        return h;
-      };
+      let deckAt;
+      if (isWet) {
+        const H = wet;
+        const pts = gw.flatMap(w => w.pts);
+        const ramps = [];
+        for (const e of free) {
+          const wyE = waterAt ? waterAt(e[1]) : H - 8.5;
+          const gE0 = demAt(e[0], e[1]);
+          const onSeam = !hasNonBridgeAt(e[0], e[1]);
+          const pinned = isWaterPt(e[0], e[1]) ||
+            (onSeam && ((isFinite(wyE) && isFinite(gE0) && gE0 < wyE + 9.5) ||
+                        isWaterNear(e[0], e[1], 45) || hitsWaterOutward(e, 120)));
+          if (pinned) continue;
+          const targetY = Math.max(H - 9, Math.min(H + 4.5, surfAt(e[0], e[1])));
+          const dmax = Math.max(...pts.map(q => Math.hypot(q[0] - e[0], q[1] - e[1])));
+          const toW = waterPts.length ? Math.min(...waterPts.map(q => Math.hypot(q[0] - e[0], q[1] - e[1]))) - 6 : 80;
+          const rLen = Math.min(80, Math.max(12, Math.min(toW, dmax * 0.85)));
+          ramps.push([e[0], e[1], targetY, rLen]);
+        }
+        deckAt = (x, y) => {
+          let h = H, bestW = 0;
+          for (const [rx, ry, ty, rLen] of ramps) {
+            const d = Math.hypot(x - rx, y - ry);
+            if (d < rLen) {
+              const t = d / rLen;
+              const w = 1 - t * t * (3 - 2 * t);
+              if (w > bestW) { bestW = w; h = H + (ty - H) * w; }
+            }
+          }
+          return h;
+        };
+      } else {
+        const gE = free.map(e => surfAt(e[0], e[1]));
+        // Culverts & stream crossings vs. major railway/highway flyovers:
+        // A bridge over a stream, ditch, or park ravine stays flush with its road
+        // approaches (max(gE) + 0.15 m), rather than vaulting 5.2 m into the air.
+        let minClearance = 0.6;
+        if (rail) {
+          minClearance = (railPts.length && isFinite(railTop))
+            ? (railRaised ? (railTop - lowest + 7.4) : Math.max(7.4, railTop - lowest + 8.2))
+            : 8.2;
+        } else if (bridgeCrossesRoad(wayGrid, gw, free)) {
+          minClearance = 5.2;
+        } else {
+          minClearance = (gw.some(w => w.cls <= 2) && len > 50) ? 4.8 : 0.6;
+        }
+        const H = Math.max(lowest + minClearance, gE.length ? Math.max(...gE) + 0.15 : lowest + minClearance);
+        const pts = gw.flatMap(w => w.pts);
+        const K = free.map((e, i) => {
+          const dmax = Math.max(...pts.map(q => Math.hypot(q[0] - e[0], q[1] - e[1])));
+          // over the railway the deck must be at full height BEFORE it reaches
+          // the tracks: OSM often maps only the span as the bridge, its ramps
+          // being ordinary road, so the ramp has to happen inside it
+          const toRail = railPts.length ? Math.min(...railPts.map(q => Math.hypot(q[0] - e[0], q[1] - e[1]))) - 6 : 1e9;
+          return Math.max(0.04, (H - gE[i]) / Math.max(10, Math.min(dmax * 0.45, toRail)));
+        });
+        deckAt = (x, y) => {
+          let h = H;
+          for (let i = 0; i < free.length; i++)
+            h = Math.min(h, gE[i] + K[i] * Math.hypot(x - free[i][0], y - free[i][1]));
+          return h;
+        };
+      }
       for (const w of gw) { w.deckAt = deckAt; w.wet = isWet; w.waterY = isWet ? wet - 8.5 : null; }
     }
   }
@@ -656,27 +1112,75 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
       }
       P.push(pts[pts.length - 1]);
       let run = 0;
+      const buoyRun = [10, 30], pedRun = [6, 20];
+      const CYC_COL = [0.58, 0.32, 0.28], WALK_COL = [0.68, 0.67, 0.64],
+            BR_KERB = [0.54, 0.53, 0.50], MED_COL = [0.46, 0.47, 0.49];
       for (let i = 0; i < P.length - 1; i++) {
         const [ax, ay] = P[i], [bx, by] = P[i + 1];
         const L = Math.hypot(bx - ax, by - ay);
         if (L < 0.2) continue;
-        const nx = -(by - ay) / L, ny = (bx - ax) / L;
+        const ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy, ny = ux;
+        const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+        // Dedicated foot/cycle ways mapped inside multi-way bridges are already
+        // carried by the unified bridge deck & promenade; skip duplicating them.
+        if (!paved && nearRoadBridge(brGrid, mx, my, 15)) continue;
         const y0 = deckAt(ax, ay), y1 = deckAt(bx, by);
         const A = (o, up) => [ax + nx * o, y0 + up, ay + ny * o];
         const B = (o, up) => [bx + nx * o, y1 + up, by + ny * o];
         quad(A(-hw, 0), B(-hw, 0), B(hw, 0), A(hw, 0), col);
-        // the girder under it, which is what you see from a train passing below
-        quad(A(-hw, 0), B(-hw, 0), B(-hw, -1.3), A(-hw, -1.3), [0.44, 0.44, 0.46]);
-        quad(B(hw, 0), A(hw, 0), A(hw, -1.3), B(hw, -1.3), [0.44, 0.44, 0.46]);
         quad(A(-hw, -1.3), B(-hw, -1.3), B(hw, -1.3), A(hw, -1.3), [0.34, 0.34, 0.36]);
-        // parapets, where the deck is off the ground
         const gA = groundAt(ax, ay), gB = groundAt(bx, by);
-        if (y0 - gA > 1.2 || y1 - gB > 1.2) {
-          for (const sg of [-1, 1]) {
-            const o = sg * hw;
-            quad(A(o, 0), B(o, 0), B(o, 1.05), A(o, 1.05), [0.62, 0.62, 0.63]);
-            quad(A(o - sg * 0.22, 0), B(o - sg * 0.22, 0),
-                 B(o - sg * 0.22, 1.05), A(o - sg * 0.22, 1.05), [0.58, 0.58, 0.60]);
+        const elevated = y0 - gA > 1.2 || y1 - gB > 1.2;
+        for (let si = 0; si < 2; si++) {
+          const sg = si === 0 ? -1 : 1;
+          const o = sg * hw;
+          const partner = paved ? findInnerBridgePartner(brGrid, way, ax, ay, bx, by, ux, uy, nx, ny, sg, hw) : null;
+          if (partner) {
+            if (partner.innerGap > 0.05) {
+              const oMed = sg * (hw + partner.innerGap * 0.55);
+              quad(A(o, -0.01), B(o, -0.01), B(oMed, -0.01), A(oMed, -0.01), MED_COL);
+              quad(A(o, -1.3), B(o, -1.3), B(oMed, -1.3), A(oMed, -1.3), [0.34, 0.34, 0.36]);
+            }
+          } else if (paved) {
+            const oCyc = sg * (hw + 0.85), oOut = sg * (hw + 2.2);
+            quad(A(o, 0), B(o, 0), B(o, 0.14), A(o, 0.14), BR_KERB);
+            quad(A(o, 0.14), B(o, 0.14), B(oCyc, 0.14), A(oCyc, 0.14), CYC_COL);
+            quad(A(oCyc, 0.14), B(oCyc, 0.14), B(oOut, 0.14), A(oOut, 0.14), WALK_COL);
+            quad(A(oOut, -1.3), B(oOut, -1.3), B(oOut, 0.14), A(oOut, 0.14), [0.44, 0.44, 0.46]);
+            quad(A(o, -1.3), B(o, -1.3), B(oOut, -1.3), A(oOut, -1.3), [0.34, 0.34, 0.36]);
+            if (elevated) {
+              emitBridgeRailing(quad, ax, ay, bx, by, y0, y1, L, ux, uy, nx, ny, oOut, sg);
+              if (way.wet) {
+                buoyRun[si] += L;
+                if (buoyRun[si] >= 40) {
+                  buoyRun[si] %= 40;
+                  emitLifebuoy(quad, mx, my, (y0 + y1) * 0.5, ux, uy, nx, ny, oOut, sg);
+                }
+              }
+            }
+            if (elevated || way.wet) {
+              pedRun[si] += L;
+              if (pedRun[si] >= 28) {
+                pedRun[si] %= 28;
+                const yWalk = (y0 + y1) * 0.5 + 0.14;
+                const seedBase = Math.abs(Math.round(mx * 3.1 + my * 5.7)) + si * 17 + i * 7;
+                const dirC = sg > 0 ? 1 : -1;
+                const oCycMid = sg * (hw + 0.425);
+                emitBridgeCyclist(quad, mx + nx * oCycMid, my + ny * oCycMid, yWalk, ux * dirC, uy * dirC, seedBase);
+                const nPed = 2 + (seedBase % 2);
+                for (let pIdx = 0; pIdx < nPed; pIdx++) {
+                  const sp = seedBase + pIdx * 13;
+                  const longOff = (pIdx - 0.5 * (nPed - 1)) * 1.4;
+                  const latOff = sg * (hw + 1.15 + ((sp % 5) * 0.16));
+                  const pDir = (sp % 2 === 0) ? 1 : -1;
+                  emitBridgePedestrian(quad, mx + ux * longOff + nx * latOff, my + uy * longOff + ny * latOff,
+                    yWalk, ux * pDir, uy * pDir, sp);
+                }
+              }
+            }
+          } else {
+            quad(A(o, 0), B(o, 0), B(o, -1.3), A(o, -1.3), [0.44, 0.44, 0.46]);
+            if (elevated) emitBridgeRailing(quad, ax, ay, bx, by, y0, y1, L, ux, uy, nx, ny, o, sg);
           }
         }
         // piers: in the river every ~65 m, over land every ~26 m where the
@@ -690,7 +1194,6 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
           const rd = railDistAt ? railDistAt(bx, by) : null;
           const onRail = rd && isFinite(rd.d) && rd.d < 5.5;
           if (top - gnd > 3 && !onRail && !(noPierAt && noPierAt(bx, by))) {
-            const ux = (bx - ax) / L, uy = (by - ay) / L;
             const tw = way.wet ? 2.6 : 0.8, pw = way.wet ? hw * 0.8 : Math.min(hw * 0.7, 3);
             const PC = way.wet ? [0.60, 0.58, 0.54] : [0.56, 0.56, 0.55];
             const c = (a, o, y) => [bx + ux * a + nx * o, y, by + uy * a + ny * o];
@@ -753,13 +1256,14 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
     // lower, not the big ones higher, so no car sinks into a motorway), and
     // the markings and kerbs stop short of each end, where the junctions are.
     const CL = -1 - Math.min(6, cls) * 0.012;
+    const isFoot = cls >= 5;
     const wayLen = pts.reduce((a, q, i) => i ? a + Math.hypot(q[0] - pts[i-1][0], q[1] - pts[i-1][1]) : 0, 0);
     const clearEnd = hw + 4;
-    const pave = cls >= 1 && cls <= 4 && !bridge ? (cls <= 2 ? 2.6 : cls === 3 ? 2.0 : 1.6) : 0;
+    const pave = cls >= 1 && cls <= 4 && !bridge ? (cls <= 2 ? 2.6 : cls === 3 ? 2.2 : 1.8) : 0;
     if (wayLen < 2) continue;      // a stub too short to draw: its caps stood alone as grey hexagons
     let along = 0;
-    cap(pts[0][0], pts[0][1], hw, CL, col);
-    cap(pts[pts.length-1][0], pts[pts.length-1][1], hw, CL, col);
+    cap(pts[0][0], pts[0][1], hw, CL, col, isFoot);
+    cap(pts[pts.length-1][0], pts[pts.length-1][1], hw, CL, col, isFoot);
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
       const L = Math.hypot(bx - ax, by - ay);
@@ -782,8 +1286,8 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
         // dashed. Each mark is a band cut out of the carriageway, not laid
         // on it (see above).
         const sA = along0 + L * t0, sB = along0 + L * t1;
-        const inside = sA > clearEnd && sB < wayLen - clearEnd;
-        const nl = paved && inside ? Math.max(1, lanes || (cls <= 2 ? 2 : 1)) : 1;
+        const insideMark = sA > clearEnd && sB < wayLen - clearEnd;
+        const nl = paved && insideMark ? Math.max(1, lanes || (cls <= 2 ? 2 : 1)) : 1;
         const marks = [];
         for (let li = 1; li < nl; li++) {
           const o = -hw + 2 * hw * li / nl;
@@ -792,12 +1296,19 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
         }
         let from = -hw;
         for (const o of marks) {
-          strip(x0, y0, x1, y1, from, o - 0.13, CL, col);
-          strip(x0, y0, x1, y1, o - 0.13, o + 0.13, CL, MARK_COL);
+          strip(x0, y0, x1, y1, from, o - 0.13, CL, col, isFoot);
+          strip(x0, y0, x1, y1, o - 0.13, o + 0.13, CL, MARK_COL, isFoot);
           from = o + 0.13;
         }
-        strip(x0, y0, x1, y1, from, hw, CL, col);
-        if (paved && inside) {
+        strip(x0, y0, x1, y1, from, hw, CL, col, isFoot);
+        // Procedural zebra crossing near intersections on urban streets
+        if (cls <= 3 && wayLen > 24 && ((sA > clearEnd - 0.6 && sA < clearEnd + 2.4) || (sB > wayLen - clearEnd - 2.4 && sB < wayLen - clearEnd + 0.6))) {
+          const inStripe = (Math.floor(sA / 0.80) % 2 === 0);
+          if (inStripe) strip(x0, y0, x1, y1, -hw + 0.35, hw - 0.35, CL + 0.005, MARK_COL);
+        }
+        const clearPave = Math.min(wayLen * 0.20, hw + 2.5);
+        const insidePave = sA > clearPave && sB < wayLen - clearPave;
+        if (paved && insidePave) {
           // the kerbs are laterally clear of the carriageway, so they may sit
           // lower without ever overlapping it; then a pavement beyond them
           // (not from OSM: sidewalks are rarely mapped here, so every street
@@ -805,29 +1316,65 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
           strip(x0, y0, x1, y1, -hw - 0.3, -hw, CL - 0.07, KERB_COL);
           strip(x0, y0, x1, y1, hw, hw + 0.3, CL - 0.07, KERB_COL);
           if (pave > 0 && !nearRail(x0, y0) && !nearRail(x1, y1)) {
-            strip(x0, y0, x1, y1, -hw - 0.3 - pave, -hw - 0.3, CL - 0.08, PAVE_COL);
-            strip(x0, y0, x1, y1, hw + 0.3, hw + 0.3 + pave, CL - 0.08, PAVE_COL);
+            // Encode street tangent angle in blue channel (0.495..0.515 -> 0..pi)
+            // so TRACK_FS rotates paving slabs exactly parallel to the street
+            const dx = x1 - x0, dy = y1 - y0;
+            const ang = Math.atan2(dy, dx);
+            const angNorm = ((ang % Math.PI) + Math.PI) % Math.PI / Math.PI;
+            const paveCol = [0.560, 0.540, 0.495 + angNorm * 0.020];
+            strip(x0, y0, x1, y1, -hw - 0.3 - pave, -hw - 0.3, CL - 0.08, paveCol);
+            strip(x0, y0, x1, y1, hw + 0.3, hw + 0.3 + pave, CL - 0.08, paveCol);
+            // Subtle grassy road verge beyond sidewalks outside dense inner Budapest
+            if (cls <= 3 && y0 > 14000) {
+              const vergeCol = [0.31, 0.37, 0.22];
+              strip(x0, y0, x1, y1, -hw - 0.3 - pave - 2.2, -hw - 0.3 - pave, CL - 0.14, vergeCol);
+              strip(x0, y0, x1, y1, hw + 0.3 + pave, hw + 0.3 + pave + 2.2, CL - 0.14, vergeCol);
+            }
           }
         }
       }
     }
 
     // Street lighting: place 3D street lamp posts along the road verges
-    if (paved && cls <= 4 && pts.length >= 2) {
+    if (paved && cls <= 4 && !bridge && pts.length >= 2) {
       const isUrban = pts[0][1] < 17000 || cls <= 2;
       const lampPitch = isUrban ? 40.0 : 80.0;
+      const lampBlocked = (cx, cy) => {
+        if (waterAt) {
+          const wy = waterAt(cy), dy = demAt(cx, cy);
+          if (isFinite(wy) && (!isFinite(dy) || dy < wy + 2.4)) return true;
+        }
+        if (railDistAt) {
+          const r = railDistAt(cx, cy);
+          if (r && isFinite(r.d) && r.d < 5.5) return true;
+        }
+        if (nearTramTrack(cx, cy, 3.0)) return true;
+        if (underRoadBridge(brGrid, cx, cy, groundAt)) return true;
+        return hitsOtherRoad(wayGrid, cx, cy, way);
+      };
       let acc = Math.abs((pts[0][0] * 17.3 + pts[0][1] * 31.7) % lampPitch);
       for (let i = 0; i < pts.length - 1; i++) {
         const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
         const segL = Math.hypot(bx - ax, by - ay);
         if (segL < 1.0) continue;
-        const nx = -(by - ay) / segL, ny = (bx - ax) / segL;
+        const ux = (bx - ax) / segL, uy = (by - ay) / segL;
+        const nx = -uy, ny = ux;
         while (acc < segL) {
           const t = acc / segL;
           const px = ax + (bx - ax) * t, py = ay + (by - ay) * t;
-          const side = ((i + Math.floor(acc / lampPitch)) % 2 === 0) ? 1 : -1;
-          const lx = px + nx * (hw + 0.9) * side, ly = py + ny * (hw + 0.9) * side;
-          const gY = demRidge(demAt, lx, ly) + 0.35;
+          const oppLat = oppositeOneWaySide(wayGrid, px, py, ux, uy, nx, ny, way);
+          let side = oppLat !== null
+            ? (oppLat >= 0 ? -1 : 1)
+            : (((i + Math.floor(acc / lampPitch)) % 2 === 0) ? 1 : -1);
+          let lx = px + nx * (hw + 0.9) * side, ly = py + ny * (hw + 0.9) * side;
+          if (lampBlocked(lx, ly)) {
+            if (oppLat !== null) { acc += lampPitch; continue; }
+            side = -side;
+            lx = px + nx * (hw + 0.9) * side;
+            ly = py + ny * (hw + 0.9) * side;
+            if (lampBlocked(lx, ly)) { acc += lampPitch; continue; }
+          }
+          const gY = groundAt(lx, ly) + 0.35;
           if (isFinite(gY)) {
             const lampH = isUrban ? 8.8 : 7.2;
             const armX = lx - nx * 1.2 * side, armY = ly - ny * 1.2 * side;
@@ -910,10 +1457,26 @@ export function unpackPolyBuildings(b64, count, colours) {
     out.push({ cx, cy, h, cls, fam, roof, rh, pts, tri });
   }
   // OSM building:colour / roof:colour, where mapped (bake_context osm_colour)
+  // Normalize saturated hex swatches toward weathered Central European pastel tones
   for (const [i, wall, roofC] of colours || []) {
     if (!out[i]) continue;
-    if (wall) out[i].wallCol = wall;
-    if (roofC) out[i].roofCol = roofC;
+    if (wall) {
+      const lum = wall[0] * 0.299 + wall[1] * 0.587 + wall[2] * 0.114;
+      const d = [wall[0] * 0.52 + lum * 0.48, wall[1] * 0.52 + lum * 0.48, wall[2] * 0.52 + lum * 0.48];
+      out[i].wallCol = [
+        Math.min(0.86, Math.max(0.42, d[0] * 0.78 + 0.16)),
+        Math.min(0.84, Math.max(0.40, d[1] * 0.78 + 0.15)),
+        Math.min(0.80, Math.max(0.36, d[2] * 0.78 + 0.13))
+      ];
+    }
+    if (roofC) {
+      const rLum = roofC[0] * 0.299 + roofC[1] * 0.587 + roofC[2] * 0.114;
+      out[i].roofCol = [
+        Math.min(0.76, roofC[0] * 0.62 + rLum * 0.38),
+        Math.min(0.76, roofC[1] * 0.62 + rLum * 0.38),
+        Math.min(0.76, roofC[2] * 0.62 + rLum * 0.38)
+      ];
+    }
   }
   return out;
 }
@@ -925,7 +1488,14 @@ const POLY_WALL = [
   [0.30,0.36,0.40], [0.74,0.74,0.72], [0.60,0.61,0.60], [0.70,0.66,0.58],
   [0.78,0.78,0.76],
 ];
-const POLY_ROOF_FLAT = [0.34, 0.34, 0.33];
+const POLY_ROOF_FLATS = [
+  [0.54, 0.49, 0.43], // warm gravel / light ochre membrane
+  [0.48, 0.42, 0.37], // weathered terracotta-brown bitumen
+  [0.46, 0.47, 0.46], // patinated zinc-slate
+  [0.56, 0.52, 0.45], // pale limestone pebble roof
+  [0.42, 0.39, 0.36], // warm dark charcoal felt
+  [0.50, 0.44, 0.38], // dusty clay / gravel mix
+];
 const POLY_ROOF_TILE = [0.40, 0.23, 0.17];
 
 /**
@@ -1011,19 +1581,35 @@ export function buildPolyBuildings(polys, demAt, sheds) {
     // roofs vary: Pest is terracotta, weathered brown and grey slate
     const RT = [[0.40,0.23,0.17], [0.46,0.27,0.19], [0.33,0.24,0.20], [0.30,0.31,0.33], [0.38,0.30,0.26]];
     const rt = B.roofCol || RT[Math.floor(seed * 5 * 7.3) % 5];
+    const clsB = (B.cls || 1) + 16 * (B.fam || 0);
 
     for (let i = 0; i < n; i++) {
       const a = B.pts[i], b = B.pts[(i + 1) % n];
-      quad([a[0], g, a[1]], [b[0], g, b[1]],
-           [b[0], eave, b[1]], [a[0], eave, a[1]], wc);
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const wallLen = Math.hypot(dx, dz) || 1;
+      const nx = dz / wallLen, nz = dx / wallLen;
+      const ga = demAt(a[0], a[1]), gb = demAt(b[0], b[1]);
+      const sa = 1.0 + Math.max(0.0, Math.min(40.0, (isFinite(ga) ? ga : g) - g + 2.0));
+      const sb = 1.0 + Math.max(0.0, Math.min(40.0, (isFinite(gb) ? gb : g) - g + 2.0));
+      info = [g, eave - g, clsB + Math.min(0.999, wallLen / 1024.0), B.wallCol ? -(seed + 0.001) : seed];
+      push(a[0], g, a[1], wc); N.push(nx * sa, 0.0, nz * sa);
+      push(b[0], g, b[1], wc); N.push(nx * sb, wallLen, nz * sb);
+      push(b[0], eave, b[1], wc); N.push(nx * sb, wallLen, nz * sb);
+      push(a[0], g, a[1], wc); N.push(nx * sa, 0.0, nz * sa);
+      push(b[0], eave, b[1], wc); N.push(nx * sb, wallLen, nz * sb);
+      push(a[0], eave, a[1], wc); N.push(nx * sa, 0.0, nz * sa);
     }
+    info = [g, -1.0, 0, 0];
 
     if (roof === 5) {
       // open to the sky (a ruin): the walls only, and their top
     } else if (roof === 0) {
+      const fBase = B.roofCol || POLY_ROOF_FLATS[Math.floor(seed * 29.7) % POLY_ROOF_FLATS.length];
+      const fTone = 0.93 + ((oi * 17) % 15) * 0.01;
+      const fCol = B.roofCol || [fBase[0] * fTone, fBase[1] * fTone, fBase[2] * fTone];
       for (const [i, j, k] of B.tri)
         tri([B.pts[i][0], eave, B.pts[i][1]], [B.pts[j][0], eave, B.pts[j][1]],
-            [B.pts[k][0], eave, B.pts[k][1]], B.roofCol || POLY_ROOF_FLAT);
+            [B.pts[k][0], eave, B.pts[k][1]], fCol);
     } else if (roof === 4) {
       // A dome, and a dome is not a cone. Rings of the footprint drawn in
       // toward the centre on a circular profile, so it bulges instead of
@@ -1135,8 +1721,17 @@ export function buildPolyBuildings(polys, demAt, sheds) {
       }
       area *= 0.5;
       let inner;
+      const ccw = area >= 0 ? 1 : -1;
+      const eavePts = (per > 0 && Math.abs(area) > 1e-3) ? B.pts.map((q, i) => {
+        const pv = B.pts[(i - 1 + n) % n], nx_ = B.pts[(i + 1) % n];
+        const e1x = q[0] - pv[0], e1y = q[1] - pv[1], e2x = nx_[0] - q[0], e2y = nx_[1] - q[1];
+        const l1 = Math.hypot(e1x, e1y) || 1, l2 = Math.hypot(e2x, e2y) || 1;
+        const n1x = -e1y / l1 * ccw, n1y = e1x / l1 * ccw, n2x = -e2y / l2 * ccw, n2y = e2x / l2 * ccw;
+        let mx = n1x + n2x, my = n1y + n2y; const ml = Math.hypot(mx, my) || 1; mx /= ml; my /= ml;
+        const oh = Math.min(0.38, 0.24 / Math.max(0.45, mx * n1x + my * n1y));
+        return [q[0] - mx * oh, q[1] - my * oh];
+      }) : B.pts;
       if (roof !== 2 && (concave || big) && per > 0) {
-        const ccw = area > 0 ? 1 : -1;
         const d = Math.min(7.5, 0.9 * Math.abs(area) / per);
         inner = B.pts.map((q, i) => {
           const pv = B.pts[(i - 1 + n) % n], nx_ = B.pts[(i + 1) % n];
@@ -1150,11 +1745,15 @@ export function buildPolyBuildings(polys, demAt, sheds) {
       } else {
         inner = B.pts.map(q => [B.cx + (q[0]-B.cx)*k, B.cy + (q[1]-B.cy)*k]);
       }
+      const soffit = [rt[0] * 0.58, rt[1] * 0.58, rt[2] * 0.58];
       for (let i = 0; i < n; i++) {
-        const a = B.pts[i], b = B.pts[(i + 1) % n];
+        const wa = B.pts[i], wb = B.pts[(i + 1) % n];
+        const a = eavePts[i], b = eavePts[(i + 1) % n];
         const ia = inner[i], ib = inner[(i + 1) % n];
-        quad([a[0], eave, a[1]], [b[0], eave, b[1]],
+        quad([a[0], eave - 0.05, a[1]], [b[0], eave - 0.05, b[1]],
              [ib[0], ridge, ib[1]], [ia[0], ridge, ia[1]], rt);
+        quad([wa[0], eave, wa[1]], [wb[0], eave, wb[1]],
+             [b[0], eave - 0.05, b[1]], [a[0], eave - 0.05, a[1]], soffit);
       }
       // a flat roof or a courtyard seen from above is gravel, tar paper or
       // paving, not a hole: it was 0.16 grey, and the blocks read as pits
@@ -2131,7 +2730,7 @@ export function buildHorses(places, groundAt, mesh) {
 /** People walking on the pavements near the camera (see buildPlatformPeople). */
 export function buildWalkers(rt, camX, camZ, hour, groundAt, rainy = false, lite = false, sink = null) {
   return buildPlatformPeople([], [], [], null, hour, null, rainy, null,
-    { rt, camX, camZ, t: rt.clock || 0, groundAt, reach: lite ? 130 : 230, max: lite ? 50 : 220 }, sink);
+    { rt, camX, camZ, t: rt.clock || 0, groundAt, reach: lite ? 130 : 240, max: lite ? 50 : 300 }, sink);
 }
 
 // -------------------------------------------------------- signal geometry
@@ -2143,8 +2742,10 @@ const LAMP = [
   [0.92, 0.94, 0.96],   // call-on
 ];
 
+const SIG_BUF = { V: new FBuf(1 << 14), C: new FBuf(1 << 14) };
+
 export function buildSignals(sigs, downPts, upPts, aspectOf) {
-  const V = new FBuf(), C = new FBuf();
+  const V = SIG_BUF.V.reset(), C = SIG_BUF.C.reset();
   const post = [0.20, 0.20, 0.20], head = [0.10, 0.10, 0.11];
   const at = (pts, m) => {
     const f = (m - pts[0][3]) / 10;
@@ -2183,7 +2784,7 @@ export function buildSignals(sigs, downPts, upPts, aspectOf) {
       box(x + fx, g + 4.85, z + fz, 0.26, 0.26, 0.26, col);
     }
   }
-  return { verts: V.arr(), cols: C.arr(), count: V.length / 3 };
+  return { verts: V.view(), cols: C.view(), count: V.length / 3 };
 }
 
 
@@ -2199,8 +2800,10 @@ export function buildSignals(sigs, downPts, upPts, aspectOf) {
 // down. A crossing tagged light=no has the cross alone; one with no tag
 // gets the light (nearly all on these main lines have one). The road is
 // taken to cross square to the line, 7 m wide.
+const XING_BUF = { V: new FBuf(1 << 15), C: new FBuf(1 << 15) };
+
 export function buildCrossings(crossings, downPts, demAt, trains) {
-  const V = new FBuf(), C = new FBuf();
+  const V = XING_BUF.V.reset(), C = XING_BUF.C.reset();
   const at = (m) => {
     const f = (m - downPts[0][3]) / 10;
     const i = Math.max(0, Math.min(downPts.length - 2, Math.floor(f)));
@@ -2314,7 +2917,7 @@ export function buildCrossings(crossings, downPts, demAt, trains) {
       }
     }
   }
-  return { verts: V.arr(), cols: C.arr(), count: V.length / 3 };
+  return { verts: V.view(), cols: C.view(), count: V.length / 3 };
 }
 
 /**
@@ -2382,39 +2985,74 @@ export const SOLAR = [0.020, 0.030, 0.050];
 // skipAt(x, y): true where a hand-modelled railway bridge already carries the
 // track (landmarks.js); the extras' own ballast deck there was a second
 // bridge z-fighting under the truss (the Northern Railway Bridge on line 70)
-export function buildCityExtras(x, tx, demAt, waterAt, railDistAt, skipAt = null) {
+export function buildCityExtras(x, tx, demAt, waterAt, railDistAt, skipAt = null, onRoadAt = null) {
   const V = new FBuf(), C = new FBuf();
   const push = (p, col) => { V.push(p[0], p[1], -p[2]); C.push(col[0], col[1], col[2]); };
   const quad = (a, b, c, d, col) => { push(a, col); push(b, col); push(c, col); push(a, col); push(c, col); push(d, col); };
-  const BALLAST = [0.36, 0.33, 0.30], RAIL = [0.30, 0.29, 0.28], TRAMBED = [0.32, 0.32, 0.33];
-  const pts = (a) => { const o = []; for (let i = 0; i < a.length; i += 2) o.push(tx(a[i], a[i + 1])); return o; };
-  // the tram tracks' segments in a 20 m grid, so each tram way can tell on
-  // which side its partner track runs (the overhead line's poles stand on the
-  // other side, never between the two tracks)
-  const tramSeg = new Map();
+  const BALLAST = [0.36, 0.33, 0.30], RAIL = [0.30, 0.29, 0.28], TRAMBED = [0.44, 0.45, 0.47];
+  const pts = (a, maxStep = 0) => {
+    const o = [];
+    for (let i = 0; i < a.length; i += 2) o.push(tx(a[i], a[i + 1]));
+    if (!maxStep || o.length < 2) return o;
+    const sub = [o[0]];
+    for (let i = 1; i < o.length; i++) {
+      const p0 = o[i - 1], p1 = o[i], d = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      const n = Math.max(1, Math.ceil(d / maxStep));
+      for (let k = 1; k <= n; k++) sub.push([p0[0] + (p1[0] - p0[0]) * k / n, p0[1] + (p1[1] - p0[1]) * k / n]);
+    }
+    return sub;
+  };
+  // Track segments in a 20 m grid (separate lookup for trams and mainline rail)
+  // so poles never drop between double tracks or into adjacent yard tracks.
+  const segGrid = new Map();
   for (const [kind, , flat] of x.rails || []) {
-    if (kind !== 2) continue;
-    const P = pts(flat);
+    if (kind !== 2 && kind !== 0) continue;
+    const P = pts(flat, 16.0);
     for (let i = 0; i + 1 < P.length; i++) {
+      const dx = P[i + 1][0] - P[i][0], dy = P[i + 1][1] - P[i][1], L = Math.hypot(dx, dy);
+      if (L < 0.2) continue;
       const k = Math.floor((P[i][0] + P[i + 1][0]) / 40) + "," + Math.floor((P[i][1] + P[i + 1][1]) / 40);
-      if (!tramSeg.has(k)) tramSeg.set(k, []);
-      tramSeg.get(k).push([P[i], P[i + 1], flat]);
+      if (!segGrid.has(k)) segGrid.set(k, []);
+      segGrid.get(k).push([P[i], P[i + 1], flat, kind, dx / L, dy / L]);
     }
   }
-  // signed distance to the nearest OTHER tram track at (px, py), along the
-  // normal (nx, ny): + on the left, - on the right, 0 if none within 7 m
-  const partner = (px, py, nx, ny, own) => {
-    let best = 0, bd = 7;
+  // Signed distance to nearest parallel other track of same kind along normal (nx, ny)
+  const partner = (px, py, ux, uy, nx, ny, own, kind) => {
+    let best = 0, bd = 7.5;
     const cx = Math.floor(px / 20), cy = Math.floor(py / 20);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
-      for (const [a, b, f] of tramSeg.get((cx + dx) + "," + (cy + dy)) || []) {
-        if (f === own) continue;
+      for (const [a, b, f, k, sux, suy] of segGrid.get((cx + dx) + "," + (cy + dy)) || []) {
+        if (f === own || k !== kind) continue;
+        if (Math.abs(ux * sux + uy * suy) <= 0.70) continue;
         const ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1;
         const t = Math.max(0, Math.min(1, ((px - a[0]) * ex + (py - a[1]) * ey) / L2));
         const qx = a[0] + ex * t - px, qy = a[1] + ey * t - py, d = Math.hypot(qx, qy);
-        if (d < bd && d > 1.5) { bd = d; best = Math.sign(qx * nx + qy * ny) * d; }
+        if (d < bd && d > 1.5 && Math.abs((qx * nx + qy * ny) / d) > 0.75) {
+          bd = d; best = Math.sign(qx * nx + qy * ny) * d;
+        }
       }
     return best;
+  };
+  const nearAnyTrack = (px, py, own, minD) => {
+    const cx = Math.floor(px / 20), cy = Math.floor(py / 20);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+      for (const [a, b, f] of segGrid.get((cx + dx) + "," + (cy + dy)) || []) {
+        if (f === own) continue;
+        const ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1;
+        const t = Math.max(0, Math.min(1, ((px - a[0]) * ex + (py - a[1]) * ey) / L2));
+        const d = Math.hypot(a[0] + ex * t - px, a[1] + ey * t - py);
+        if (d < minD) return true;
+      }
+    return false;
+  };
+  const checkRoad = onRoadAt || (typeof window !== "undefined" && window.__onRoadCarriageway) || null;
+  const placedCenterMasts = [];
+  const nearCenterMast = (cx, cy, minD = 16) => {
+    for (let i = 0; i < placedCenterMasts.length; i++) {
+      const m = placedCenterMasts[i];
+      if (Math.hypot(m[0] - cx, m[1] - cy) < minD) return true;
+    }
+    return false;
   };
   // A wire as two crossed ribbons (as catenary.js), drawn thicker than it is
   // so it survives the low internal resolution.
@@ -2425,26 +3063,208 @@ export function buildCityExtras(x, tx, demAt, waterAt, railDistAt, skipAt = null
     quad([p0[0] - nx, p0[1], p0[2] - nz], [p1[0] - nx, p1[1], p1[2] - nz], [p1[0] + nx, p1[1], p1[2] + nz], [p0[0] + nx, p0[1], p0[2] + nz], col);
   };
   const POLE = [0.34, 0.37, 0.35], TWIRE = [0.24, 0.22, 0.20];
+  const RAMP = 75;
+  const nbrRailEnds = [], brRailEnds = [];
   for (const [kind, bridge, flat] of x.rails || []) {
-    const P = pts(flat);
-    if (kind === 2) tramOverhead(P, bridge, flat);
-    const gauge = kind === 1 ? 1.0 : 1.435, bw = kind === 2 ? 1.6 : kind === 1 ? 1.9 : 2.7;
-    const yOf = (p) => {
-      const g = demAt(p[0], p[1]);
-      if (bridge) {
-        if (kind === 2) {
-          const isOverWater = waterAt && Math.abs(p[0] - 5200) < 1700 && g <= waterAt(p[1]) + 2.5;
-          return isOverWater ? waterAt(p[1]) + 9.0 : g + 0.38;
-        }
-        return Math.max(g + 6, waterAt(p[1]) + 10);
-      }
-      return g + (kind === 2 ? 0.38 : 0.34);
+    if (flat.length < 4) continue;
+    const dst = bridge ? brRailEnds : nbrRailEnds;
+    dst.push([kind, flat[0], flat[1]], [kind, flat[flat.length - 2], flat[flat.length - 1]]);
+  }
+  const hasRailEnd = (list, kind, p, skipStart, skipEnd) => {
+    for (let i = 0; i < list.length; i++) {
+      const [k2, x2, y2] = list[i];
+      if (k2 !== kind) continue;
+      if (skipStart && Math.hypot(x2 - skipStart[0], y2 - skipStart[1]) < 0.5) continue;
+      if (skipEnd && Math.hypot(x2 - skipEnd[0], y2 - skipEnd[1]) < 0.5) continue;
+      if (Math.hypot(x2 - p[0], y2 - p[1]) < 4) return true;
+    }
+    return false;
+  };
+  for (const [kind, bridge, flat] of x.rails || []) {
+    const P = pts(flat, 8.0);
+    if (P.length < 2) continue;
+    const baseY = (p) => {
+      if (kind === 2) return roadSurfaceAt(demAt, railDistAt, p[0], p[1]) + 0.015;
+      return demRidge(demAt, p[0], p[1]) + 0.36;
     };
+    const nonDanubeY = (p) => {
+      if (bridge && kind !== 2) {
+        const g = demAt(p[0], p[1]), wy = waterAt ? waterAt(p[1]) : 100.0;
+        return Math.max(g + 6.0, wy + 10.0);
+      }
+      return baseY(p);
+    };
+    const isWaterPt = (x, y) => {
+      if (!waterAt) return false;
+      const g = demAt(x, y), wy = waterAt(y);
+      return isFinite(g) && isFinite(wy) && g < wy + 2.2;
+    };
+    let danubeData = null;
+    if (bridge && waterAt) {
+      const nP = P.length;
+      const cum = new Float64Array(nP);
+      for (let i = 1; i < nP; i++) cum[i] = cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+      const inW = new Uint8Array(nP);
+      for (let i = 0; i < nP; i++) if (isWaterPt(P[i][0], P[i][1])) inW[i] = 1;
+      // Bridge narrow mid-river islands (e.g. Margitsziget tip) continuously
+      let lastW = -1;
+      for (let i = 0; i < nP; i++) if (inW[i]) {
+        if (lastW >= 0 && i > lastW + 1 && cum[i] - cum[lastW] <= 140) {
+          for (let j = lastW + 1; j < i; j++) inW[j] = 1;
+        }
+        lastW = i;
+      }
+      const outDir = (atEnd) => {
+        const a = P[atEnd ? nP - 1 : 0];
+        for (let k = 1; k < nP; k++) {
+          const b = P[atEnd ? nP - 1 - k : k];
+          const dx = a[0] - b[0], dy = a[1] - b[1], L = Math.hypot(dx, dy);
+          if (L > 0.5) return [dx / L, dy / L];
+        }
+        return [0, 0];
+      };
+      const probeWater = (atEnd) => {
+        if (inW[atEnd ? nP - 1 : 0]) return 0;
+        const p = P[atEnd ? nP - 1 : 0], [ux, uy] = outDir(atEnd);
+        if (!ux && !uy) return 1e9;
+        let prevD = 0, prevEx = demAt(p[0], p[1]) - waterAt(p[1]) - 2.2;
+        if (isFinite(prevEx) && prevEx < 0) return 0;
+        for (let d = 4; d <= RAMP; d += 4) {
+          const px = p[0] + ux * d, py = p[1] + uy * d;
+          const ex = demAt(px, py) - waterAt(py) - 2.2;
+          if (isFinite(ex) && ex < 0) {
+            const f = isFinite(prevEx) && prevEx > ex ? prevEx / (prevEx - ex) : 1;
+            return prevD + (d - prevD) * f;
+          }
+          prevD = d; prevEx = ex;
+        }
+        return 1e9;
+      };
+      const dExt0 = probeWater(false), dExt1 = probeWater(true);
+      const anyIn = inW.some(Boolean);
+      if (anyIn || dExt0 <= RAMP || dExt1 <= RAMP) {
+        const dW = new Float64Array(nP);
+        dW.fill(1e9);
+        const crossFrac = (a, b) => {
+          const exA = demAt(a[0], a[1]) - waterAt(a[1]) - 2.2;
+          const exB = demAt(b[0], b[1]) - waterAt(b[1]) - 2.2;
+          return (isFinite(exA) && isFinite(exB) && exA > 0 && exB < 0) ? exA / (exA - exB) : 1;
+        };
+        for (let i = 0; i < nP; i++) {
+          if (inW[i]) dW[i] = 0;
+          else if (i + 1 < nP && inW[i + 1]) {
+            const seg = cum[i + 1] - cum[i];
+            dW[i] = seg * crossFrac(P[i], P[i + 1]);
+          } else if (i > 0 && inW[i - 1]) {
+            const seg = cum[i] - cum[i - 1];
+            dW[i] = seg * crossFrac(P[i], P[i - 1]);
+          }
+        }
+        for (let i = 1; i < nP; i++) {
+          if (dW[i - 1] < 1e8) dW[i] = Math.min(dW[i], dW[i - 1] + (cum[i] - cum[i - 1]));
+          if (dExt0 <= RAMP) dW[i] = Math.min(dW[i], dExt0 + cum[i]);
+        }
+        if (dExt0 <= RAMP) dW[0] = Math.min(dW[0], dExt0);
+        for (let i = nP - 2; i >= 0; i--) {
+          if (dW[i + 1] < 1e8) dW[i] = Math.min(dW[i], dW[i + 1] + (cum[i + 1] - cum[i]));
+          if (dExt1 <= RAMP) dW[i] = Math.min(dW[i], dExt1 + (cum[nP - 1] - cum[i]));
+        }
+        if (dExt1 <= RAMP) dW[nP - 1] = Math.min(dW[nP - 1], dExt1);
+        const shoreSide = (fromStart) => {
+          const idxEnd = fromStart ? 0 : nP - 1;
+          if (inW[idxEnd] || (fromStart ? dExt0 <= RAMP : dExt1 <= RAMP)) return [0, null];
+          const pEnd = P[idxEnd];
+          const [p0, p1] = [[flat[0], flat[1]], [flat[flat.length - 2], flat[flat.length - 1]]];
+          const rawEnd = fromStart ? p0 : p1;
+          const hasNbr = hasRailEnd(nbrRailEnds, kind, rawEnd, null, null);
+          const hasBrCont = hasRailEnd(brRailEnds, kind, rawEnd, p0, p1);
+          const dAtEnd = dW[idxEnd];
+          const extPast = !hasNbr && (hasBrCont || dAtEnd < 50);
+          let rLen = extPast ? RAMP : Math.min(RAMP, Math.max(12, dAtEnd));
+          let tPt = pEnd;
+          if (dAtEnd > rLen) {
+            const step = fromStart ? 1 : -1;
+            for (let k = idxEnd; k >= 0 && k < nP; k += step) {
+              if (dW[k] <= rLen) {
+                if (k !== idxEnd && dW[k - step] > rLen) {
+                  const a = P[k - step], b = P[k], u = (dW[k - step] - rLen) / (dW[k - step] - dW[k]);
+                  tPt = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+                } else tPt = P[k];
+                break;
+              }
+            }
+            // Bridge viaducts spanning a lower quay pit (e.g. Boráros tér) up to a higher abutment
+            if (baseY(tPt) < waterAt(tPt[1]) + 8.3 && baseY(pEnd) >= waterAt(pEnd[1]) + 8.4) {
+              rLen = Math.min(160, dAtEnd);
+              tPt = pEnd;
+              for (let k = nP - 1; k >= 0; k--) {
+                const idx = fromStart ? k : nP - 1 - k;
+                if (dW[idx] > RAMP && dW[idx] <= 160 && baseY(P[idx]) >= waterAt(P[idx][1]) + 8.56) {
+                  rLen = dW[idx]; tPt = P[idx]; break;
+                }
+              }
+            }
+          } else if (extPast && dAtEnd < RAMP) {
+            const [ux, uy] = outDir(!fromStart);
+            tPt = [pEnd[0] + ux * (RAMP - dAtEnd), pEnd[1] + uy * (RAMP - dAtEnd)];
+            if (baseY(tPt) < waterAt(tPt[1]) + 8.3) {
+              for (let dd = RAMP + 10; dd <= 160; dd += 10) {
+                const q = [pEnd[0] + ux * (dd - dAtEnd), pEnd[1] + uy * (dd - dAtEnd)];
+                if (baseY(q) >= waterAt(q[1]) + 8.56) { rLen = dd; tPt = q; break; }
+              }
+            }
+          }
+          return [rLen, baseY(tPt)];
+        };
+        const [rLen0, tY0] = shoreSide(true);
+        const [rLen1, tY1] = shoreSide(false);
+        const firstW = inW.indexOf(1), lastW = inW.lastIndexOf(1);
+        const rLenAt = new Float64Array(nP), tYAt = new Float64Array(nP);
+        for (let i = 0; i < nP; i++) {
+          let useStart;
+          if (anyIn) useStart = i < firstW ? true : i > lastW ? false : true;
+          else useStart = dExt1 <= RAMP && dExt0 > RAMP ? true : (dExt0 <= RAMP && dExt1 > RAMP ? false : (tY0 !== null && (tY1 === null || i * 2 < nP)));
+          if (useStart && tY0 !== null) { rLenAt[i] = rLen0; tYAt[i] = tY0; }
+          else if (!useStart && tY1 !== null) { rLenAt[i] = rLen1; tYAt[i] = tY1; }
+          else if (tY0 !== null) { rLenAt[i] = rLen0; tYAt[i] = tY0; }
+          else if (tY1 !== null) { rLenAt[i] = rLen1; tYAt[i] = tY1; }
+          else { rLenAt[i] = RAMP; tYAt[i] = baseY(P[i]); }
+        }
+        danubeData = { dW, rLenAt, tYAt };
+      }
+    }
+    const yOf = (p) => {
+      if (!danubeData) return nonDanubeY(p);
+      const { dW, rLenAt, tYAt } = danubeData;
+      // Project onto nearest polyline segment for exact centerline distance & shore target
+      let bestK = 0, bestU = 0, bestD2 = 1e18;
+      for (let i = 0; i + 1 < P.length; i++) {
+        const ax = P[i][0], ay = P[i][1], bx = P[i + 1][0], by = P[i + 1][1];
+        const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+        const u = L2 > 0 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2)) : 0;
+        const qx = ax + dx * u - p[0], qy = ay + dy * u - p[1], dd = qx * qx + qy * qy;
+        if (dd < bestD2) { bestD2 = dd; bestK = i; bestU = u; }
+      }
+      const d = dW[bestK] * (1 - bestU) + dW[bestK + 1] * bestU;
+      const rLen = rLenAt[bestK] * (1 - bestU) + rLenAt[bestK + 1] * bestU;
+      const tY = tYAt[bestK] * (1 - bestU) + tYAt[bestK + 1] * bestU;
+      const wy = waterAt(p[1]);
+      const brY = wy + 8.56;
+      if (d <= 0) return brY;
+      if (d < rLen) {
+        const t = d / rLen, s = t * t * (3 - 2 * t);
+        return brY * (1 - s) + tY * s;
+      }
+      return baseY(p);
+    };
+    const overDanube = Boolean(danubeData);
+    if (kind === 2 || kind === 0) railOverhead(P, Boolean(bridge || overDanube), flat, kind, yOf);
+    const gauge = kind === 1 ? 1.0 : 1.435, bw = kind === 2 ? 1.15 : kind === 1 ? 1.9 : 2.7;
     for (let i = 0; i + 1 < P.length; i++) {
       const a = P[i], b = P[i + 1];
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
       if (railDistAt) { const r = railDistAt(mx, my); if (r && r.d < 6) continue; }
-      if (bridge && skipAt && skipAt(mx, my)) continue;
+      if ((bridge || overDanube) && skipAt && skipAt(mx, my)) continue;
       const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
       const nx = -dy / L, ny = dx / L;
       const ya = yOf(a), yb = yOf(b);
@@ -2453,23 +3273,49 @@ export function buildCityExtras(x, tx, demAt, waterAt, railDistAt, skipAt = null
       quad(Q(a, ya, -bw, 0), Q(b, yb, -bw, 0), Q(b, yb, bw, 0), Q(a, ya, bw, 0), kind === 2 ? TRAMBED : BALLAST);
       for (const sg of [-1, 1]) {
         const o = sg * gauge / 2;
-        quad(Q(a, ya, o - 0.07, 0.07), Q(b, yb, o - 0.07, 0.07), Q(b, yb, o + 0.07, 0.07), Q(a, ya, o + 0.07, 0.07), RAIL);
+        const rUp = kind === 2 ? 0.02 : 0.07;
+        quad(Q(a, ya, o - 0.07, rUp), Q(b, yb, o - 0.07, rUp), Q(b, yb, o + 0.07, rUp), Q(a, ya, o + 0.07, rUp), RAIL);
       }
-      if (bridge && kind !== 2) {   // railway bridges get deck edges; trams on road bridges run flush
+      // Ballast shoulders ONLY for mainline railways & HÉV (trams run flush in pavement)
+      if (!bridge && !overDanube && kind !== 2) {
+        const SHOULDER_COL = [0.42, 0.38, 0.33];
+        for (const sg of [-1, 1]) {
+          const gEdgeA = demAt(a[0] + nx * sg * (bw + 0.6), a[1] + ny * sg * (bw + 0.6));
+          const gEdgeB = demAt(b[0] + nx * sg * (bw + 0.6), b[1] + ny * sg * (bw + 0.6));
+          const yaEdge = isFinite(gEdgeA) ? Math.min(ya, gEdgeA) : ya - 0.35;
+          const ybEdge = isFinite(gEdgeB) ? Math.min(yb, gEdgeB) : yb - 0.35;
+          quad(Q(a, ya, sg * bw, 0), Q(b, yb, sg * bw, 0),
+               Q(b, ybEdge, sg * (bw + 0.6), 0), Q(a, yaEdge, sg * (bw + 0.6), 0), SHOULDER_COL);
+        }
+      }
+      if ((bridge || overDanube) && kind !== 2) {
         for (const sg of [-1, 1])
           quad(Q(a, ya, sg * bw, -1.2), Q(b, yb, sg * bw, -1.2), Q(b, yb, sg * bw, 0.1), Q(a, ya, sg * bw, 0.1), [0.40, 0.38, 0.36]);
       }
     }
   }
-  // The tram's overhead line: one contact wire 5.5 m over the ground, hung
-  // from a bracket on a pole every 32 m. The pole stands 3.1 m out on the
-  // side away from the other track (both tracks' poles face each other across
-  // a double line, which reads as Budapest's span-wire poles from a distance).
-  // Not from OSM: the city's poles are not mapped, so the spacing is typical.
-  // On a bridge there are no poles (they stand on the parapet in reality).
-  function tramOverhead(P, bridge, own) {
-    const CW = 5.5, POLE_H = 7.2, OFF = 3.1, SPAN = 32;
-    const yOf = (p) => bridge ? NaN : demAt(p[0], p[1]);
+  // Overhead contact wire + masts for trams (kind 2) and electrified railways (kind 0).
+  function railOverhead(P, isBridge, own, kind, yOf) {
+    const CW = 5.5, POLE_H = kind === 0 ? 7.6 : 7.2, BASE_OFF = kind === 0 ? 2.8 : 3.1, SPAN = kind === 0 ? 42 : 32;
+    const inWater = (cx, cy) => {
+      if (!waterAt) return false;
+      const wy = waterAt(cy), dy = demAt(cx, cy);
+      return isFinite(wy) && (!isFinite(dy) || dy < wy + 1.0);
+    };
+    const emitPoleShaft = (ox, go, oy, r0, r1) => {
+      const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      for (let k = 0; k < 4; k++) {
+        const [u0, v0] = c[k], [u1, v1] = c[(k + 1) % 4];
+        quad([ox + u0 * r0, go - 0.3, oy + v0 * r0], [ox + u1 * r0, go - 0.3, oy + v1 * r0],
+             [ox + u1 * r1, go + POLE_H, oy + v1 * r1], [ox + u0 * r1, go + POLE_H, oy + v0 * r1], POLE);
+      }
+    };
+    const emitCantilever = (ox, go, oy, tx, gy, ty, dxSign, dySign) => {
+      const tip = [tx + dxSign * 0.25, gy + CW + 0.55, ty + dySign * 0.25];
+      wire([ox, go + CW + 0.6, oy], tip, 0.05, POLE);
+      wire([ox, go + CW + 1.5, oy], [tx - dxSign * 0.9, gy + CW + 0.62, ty - dySign * 0.9], 0.035, POLE);
+      wire(tip, [tx, gy + CW, ty], 0.03, TWIRE);
+    };
     let acc = SPAN * 0.5 + (Math.abs(P[0][0] * 7.1 + P[0][1] * 3.3) % 9);
     for (let i = 0; i + 1 < P.length; i++) {
       const a = P[i], b = P[i + 1];
@@ -2477,35 +3323,56 @@ export function buildCityExtras(x, tx, demAt, waterAt, railDistAt, skipAt = null
       if (L < 0.2) continue;
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
       if (railDistAt) { const r = railDistAt(mx, my); if (r && r.d < 6) { acc = 0; continue; } }
-      const ya = bridge ? NaN : yOf(a), yb = bridge ? NaN : yOf(b);
+      const ya = yOf(a), yb = yOf(b);
       if (isFinite(ya) && isFinite(yb))
         wire([a[0], ya + CW, a[1]], [b[0], yb + CW, b[1]], 0.05, TWIRE);
-      const nx = -dy / L, ny = dx / L;
+      if (isBridge) continue;
+      const ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
       acc += L;
       while (acc >= SPAN) {
         acc -= SPAN;
         const t = 1 - acc / L, px = a[0] + dx * t, py = a[1] + dy * t;
         const g = yOf([px, py]);
         if (!isFinite(g)) continue;
-        // the partner track's side; the pole goes on the other one
-        const pd = partner(px, py, nx, ny, own);
-        const sg = pd > 0 ? -1 : pd < 0 ? 1 : (i % 2 ? 1 : -1);
-        const ox = px + nx * OFF * sg, oy = py + ny * OFF * sg;
+        const pd = partner(px, py, ux, uy, nx, ny, own, kind);
+        const apd = Math.abs(pd);
+        const isTramPair = kind === 2 && apd >= 2.6 && apd <= 5.5;
+        if (kind === 2 && apd >= 3.4 && apd <= 5.5) {
+          const cx = px + nx * (pd * 0.5), cy = py + ny * (pd * 0.5);
+          const centerFree = !(checkRoad && checkRoad(cx, cy, 1.2))
+            && !nearAnyTrack(cx, cy, own, 1.55) && !inWater(cx, cy);
+          if (centerFree) {
+            const vx = cx - px, vy = cy - py;
+            const isPrimary = Math.abs(vx + vy) > 1e-3 ? (vx + vy > 0) : (vx > 0);
+            if (isPrimary && !nearCenterMast(cx, cy, 16)) {
+              const go = demAt(cx, cy);
+              if (isFinite(go)) {
+                placedCenterMasts.push([cx, cy]);
+                emitPoleShaft(cx, go, cy, 0.11, 0.07);
+                const dirSign = pd >= 0 ? -1 : 1;
+                const d1x = nx * dirSign, d1y = ny * dirSign;
+                emitCantilever(cx, go, cy, px, g, py, d1x, d1y);
+                emitCantilever(cx, go, cy, px + nx * pd, g, py + ny * pd, -d1x, -d1y);
+              }
+            }
+            continue;
+          }
+        }
+        const off = isTramPair ? 4.2 : BASE_OFF;
+        let sg = pd > 0 ? -1 : pd < 0 ? 1 : (i % 2 ? 1 : -1);
+        let ox = px + nx * off * sg, oy = py + ny * off * sg;
+        const blocked = (cx, cy) => (checkRoad && checkRoad(cx, cy, 1.2))
+          || nearAnyTrack(cx, cy, own, 3.0) || inWater(cx, cy);
+        if (blocked(ox, oy)) {
+          if (isTramPair) continue;
+          sg = -sg;
+          ox = px + nx * off * sg; oy = py + ny * off * sg;
+          if (blocked(ox, oy)) continue;
+        }
         const go = demAt(ox, oy);
         if (!isFinite(go)) continue;
-        // a tapered square pole
-        const r0 = 0.15, r1 = 0.09;
-        const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-        for (let k = 0; k < 4; k++) {
-          const [u0, v0] = c[k], [u1, v1] = c[(k + 1) % 4];
-          quad([ox + u0 * r0, go - 0.3, oy + v0 * r0], [ox + u1 * r0, go - 0.3, oy + v1 * r0],
-               [ox + u1 * r1, go + POLE_H, oy + v1 * r1], [ox + u0 * r1, go + POLE_H, oy + v0 * r1], POLE);
-        }
-        // the bracket over the track and its tie, and the hanger to the wire
-        const tip = [px - nx * sg * 0.25, g + CW + 0.55, py - ny * sg * 0.25];
-        wire([ox, go + CW + 0.6, oy], tip, 0.05, POLE);
-        wire([ox, go + CW + 1.5, oy], [px + nx * sg * 0.9, g + CW + 0.62, py + ny * sg * 0.9], 0.035, POLE);
-        wire(tip, [px, g + CW, py], 0.03, TWIRE);
+        emitPoleShaft(ox, go, oy, 0.15, 0.09);
+        emitCantilever(ox, go, oy, px, g, py, -nx * sg, -ny * sg);
       }
     }
   }

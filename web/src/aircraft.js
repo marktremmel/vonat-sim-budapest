@@ -228,6 +228,7 @@ function crash(pl, T, g, why) {
   // where it happened, for the fireball and the burning wreck (main.js)
   pl.crashAt = [pl.p[0], Math.max(g, Math.min(pl.p[1], g + 60)), pl.p[2]];
   pl.crashHeading = [Math.sin(pl.yaw), -Math.cos(pl.yaw)];
+  pl.crashSpeed = Math.hypot(pl.vel[0], pl.vel[1], pl.vel[2]);
   pl.crashed = 2.5; pl.ground = false; pl.crashWhy = why; pl.crashes = (pl.crashes || 0) + 1;
   pl.p[1] = g + 400; pl.pitch = 0; pl.roll = 0; pl.stall = 0;
   const v0 = T.heli ? 0 : (PLANES[pl.type] || PLANES.cessna).start;
@@ -237,9 +238,12 @@ function crash(pl, T, g, why) {
 // --------------------------------------------------------------- geometry
 const WHITE = [0.90, 0.91, 0.92], RED = [0.72, 0.12, 0.10], BLUE = [0.10, 0.28, 0.58],
       DARKG = [0.10, 0.11, 0.13], PROP = [0.18, 0.18, 0.19], YEL = [0.92, 0.72, 0.12];
+const AIR_BUF = { V: new FBuf(1 << 13), C: new FBuf(1 << 13), N: new FBuf(1 << 13) };
+const COCKPIT_BUF = { V: new FBuf(4096), C: new FBuf(4096), U: new FBuf(4096) };
 
-export function buildAircraft(air, plane, car = null) {
-  const V = new FBuf(), C = new FBuf(), N = new FBuf();
+export function buildAircraft(air, plane, car = null, knockedProps = null) {
+  AIR_BUF.V.reset(); AIR_BUF.C.reset(); AIR_BUF.N.reset();
+  const V = AIR_BUF.V, C = AIR_BUF.C, N = AIR_BUF.N;
   const push = (p, col) => { V.push(p[0], p[1], p[2]); C.push(col[0], col[1], col[2]); };
   const quad = (a, b, c, d, col) => {
     push(a, col); push(b, col); push(c, col); push(a, col); push(c, col); push(d, col);
@@ -338,13 +342,52 @@ export function buildAircraft(air, plane, car = null) {
     if (burn) quad(P(-0.32, -0.32, -7.41), P(0.32, -0.32, -7.41), P(0.32, 0.32, -7.41), P(-0.32, 0.32, -7.41), [1.9, 1.1, 0.5]);
   };
   if (car && !car.cockpit) carGeometry(car, quad);
+  if (knockedProps && knockedProps.length) {
+    for (const kp of knockedProps) {
+      const cy = Math.cos(kp.yaw || 0), sy = Math.sin(kp.yaw || 0);
+      const cp = Math.cos(kp.pitch || 0), sp = Math.sin(kp.pitch || 0);
+      const cr = Math.cos(kp.roll || 0), sr = Math.sin(kp.roll || 0);
+      const f = [sy * cp, sp, -cy * cp], r0 = [cy, 0, sy], u0 = [-sy * sp, cp, cy * sp];
+      const r = [r0[0] * cr + u0[0] * sr, r0[1] * cr + u0[1] * sr, r0[2] * cr + u0[2] * sr];
+      const u = [u0[0] * cr - r0[0] * sr, u0[1] * cr - r0[1] * sr, u0[2] * cr - r0[2] * sr];
+      const P = (x, y, z) => [kp.x + r[0] * x + u[0] * y + f[0] * z, kp.y + r[1] * x + u[1] * y + f[1] * z, -kp.n + r[2] * x + u[2] * y + f[2] * z];
+      if (kp.kind === "bin") {
+        box(P, -0.18, 0.18, 0.0, 0.72, -0.18, 0.18, [0.84, 0.36, 0.08]);
+      } else if (kp.kind === "totem") {
+        box(P, -0.45, 0.45, 0.0, 1.90, -0.10, 0.10, [0.16, 0.17, 0.19]);
+        box(P, -0.38, 0.38, 0.25, 1.75, -0.11, 0.11, [0.96, 0.94, 0.86]);
+      } else if (kp.kind === "pole") {
+        box(P, -0.07, 0.07, 0.0, 5.80, -0.07, 0.07, [0.58, 0.57, 0.54]);
+      } else if (kp.kind === "bench") {
+        box(P, -0.65, 0.65, 0.0, 0.44, -0.22, 0.22, [0.42, 0.30, 0.19]);
+      } else if (kp.kind === "umbrella") {
+        box(P, -0.04, 0.04, 0.0, 2.20, -0.04, 0.04, [0.14, 0.15, 0.17]);
+        box(P, -0.92, 0.92, 1.96, 2.12, -0.92, 0.92, [0.56, 0.16, 0.20]);
+        box(P, -0.62, 0.62, 2.12, 2.26, -0.62, 0.62, [0.90, 0.87, 0.80]);
+      } else if (kp.kind === "table") {
+        box(P, -0.06, 0.06, 0.0, 0.72, -0.06, 0.06, [0.14, 0.15, 0.17]);
+        box(P, -0.35, 0.35, 0.70, 0.77, -0.35, 0.35, [0.58, 0.42, 0.26]);
+      } else if (kp.kind === "postbox") {
+        box(P, -0.08, 0.08, 0.0, 0.55, -0.08, 0.08, [0.16, 0.17, 0.19]);
+        box(P, -0.19, 0.19, 0.55, 1.24, -0.16, 0.16, [0.76, 0.12, 0.10]);
+        box(P, -0.20, 0.20, 0.84, 0.94, -0.17, 0.17, [0.94, 0.78, 0.14]);
+      } else if (kp.kind === "hydrant") {
+        box(P, -0.12, 0.12, 0.0, 0.82, -0.12, 0.12, [0.18, 0.36, 0.24]);
+        box(P, -0.20, 0.20, 0.52, 0.64, -0.06, 0.06, [0.30, 0.32, 0.33]);
+      } else {
+        // Demszky bollard / bike rack post
+        box(P, -0.055, 0.055, 0.0, 0.82, -0.055, 0.055, [0.16, 0.17, 0.19]);
+        box(P, -0.07, 0.07, 0.65, 0.72, -0.07, 0.07, [0.24, 0.25, 0.28]);
+      }
+    }
+  }
   if (plane && plane.active && !plane.cockpit) {
     if (plane.type === "gripen") gripen(plane);
     else if (plane.type === "heli") heli(plane);
     else cessna(plane, YEL);
   }
-  return { verts: V.arr(), cols: C.arr(),
-           nrms: N.arr(), count: V.length / 3 };
+  return { verts: V.view(), cols: C.view(),
+           nrms: N.view(), count: V.length / 3 };
 }
 
 // ------------------------------------------------------------- cockpit
@@ -359,7 +402,8 @@ export function buildAircraft(air, plane, car = null) {
 //           with its green marker, a centre stick;
 //   heli:   a glass nose to the floor, a centre post, an overhead panel.
 export function buildCockpit(eye, f, r, u, type = "cessna") {
-  const V = new FBuf(), C = new FBuf(), U = [];
+  COCKPIT_BUF.V.reset(); COCKPIT_BUF.C.reset(); COCKPIT_BUF.U.reset();
+  const V = COCKPIT_BUF.V, C = COCKPIT_BUF.C, U = COCKPIT_BUF.U;
   const P = (x, y, z) => [eye[0] + r[0]*x + u[0]*y + f[0]*z,
                           eye[1] + r[1]*x + u[1]*y + f[1]*z,
                           eye[2] + r[2]*x + u[2]*y + f[2]*z];
@@ -426,5 +470,5 @@ export function buildCockpit(eye, f, r, u, type = "cessna") {
     box(-0.20, -0.14, -0.42, -0.36, 0.36, 0.60, DARK);
     box(-0.30, -0.04, -0.33, -0.30, 0.34, 0.37, DARK);
   }
-  return { verts: V.arr(), cols: C.arr(), uvs: new Float32Array(U), count: V.length / 3 };
+  return { verts: V.view(), cols: C.view(), uvs: U.view(), count: V.length / 3 };
 }

@@ -18,3 +18,4 @@ data/bake_logs/
 art/facade_kit/*/*
 !art/facade_kit/*/.keep
 !art/facade_kit/*/kit.json
+docs/Screenshot *.png

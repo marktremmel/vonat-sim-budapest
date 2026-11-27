@@ -26,7 +26,7 @@ import { RunScore } from "../web/src/score.js";
 import { dailyMission, MISSIONS } from "../web/src/missions.js";
 import { Solids } from "../web/src/collide.js";
 import { TrainWreck, trackGround } from "../web/src/wreck.js";
-import { UNIFIED_FRAME, localToUnified, unifiedToLocal, geoToUnified, unifiedToGeo, MultiRoute } from "../web/src/unified.js";
+import { UNIFIED_FRAME, localToUnified, unifiedToLocal, geoToUnified, unifiedToGeo, geoToLocal, localToGeo, MultiRoute } from "../web/src/unified.js";
 
 let failed = 0;
 const ok = (cond, what, detail = "") => {
@@ -213,7 +213,16 @@ for (const [line, suffix] of [["line 70", ""], ["line 2", "_line2"], ["S21", "_s
   const ps  = localToUnified("s21",    rs21.track_down[0][0], rs21.track_down[0][2], -rs21.track_down[0][1]);
   const d70_2 = Math.hypot(p70[0] - p2[0], p70[2] - p2[2]);
   const d70_s = Math.hypot(p70[0] - ps[0], p70[2] - ps[2]);
-  ok(d70_2 < 30.0 && d70_s < 100.0, "three lines converge at Nyugati in unified coordinates", `L70-L2 gap ${d70_2.toFixed(1)} m, L70-S21 gap ${d70_s.toFixed(1)} m`);
+  ok(d70_2 < 12.0 && d70_s < 18.0, "three lines converge at Nyugati in unified coordinates", `L70-L2 gap ${d70_2.toFixed(1)} m, L70-S21 gap ${d70_s.toFixed(1)} m`);
+
+  // 2b. Exact shared geographic datum convergence across all line frames (< 1 mm)
+  const sharedGeo = [47.51054, 19.05732, 106.8];
+  const uShared70 = localToUnified("line70", ...geoToLocal("line70", ...sharedGeo));
+  const uShared2  = localToUnified("line2",  ...geoToLocal("line2",  ...sharedGeo));
+  const uSharedS  = localToUnified("s21",    ...geoToLocal("s21",    ...sharedGeo));
+  const gap70_2 = Math.hypot(uShared70[0] - uShared2[0], uShared70[2] - uShared2[2]);
+  const gap70_s = Math.hypot(uShared70[0] - uSharedS[0], uShared70[2] - uSharedS[2]);
+  ok(gap70_2 < 0.001 && gap70_s < 0.001, "identical geographic point yields exact unified coordinates across all lines (< 1 mm)");
 
   // 3. MultiRoute registration
   const mr = new MultiRoute();

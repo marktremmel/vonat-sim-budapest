@@ -1,7 +1,8 @@
 import { makePlane, PLANES, PLANE_ORDER } from "./aircraft.js";
-import { makeCar } from "./car.js";
+import { makeCar, PLAYER_VEHICLES } from "./car.js";
 import { LAYERS, CHAR_MODELS } from "./hud.js";
 import { M4, norm, cross, add, scale, sub } from "./engine.js";
+import { tt } from "./i18n.js";
 
 // Keyboard, pointer and wheel. Everything here reads or writes `state`,
 // the driver and the traffic; nothing draws. `ctx` carries the handful of
@@ -9,7 +10,7 @@ import { M4, norm, cross, add, scale, sub } from "./engine.js";
 // beyond the two drag anchors.
 
 export function installInput(ctx) {
-  const { cv, hud, panelCanvas, keys, route, routeData, driver,
+  const { state, cv, hud, panelCanvas, keys, route, routeData, driver,
           traffic, roadTraffic, riverTraffic, playerTrain, sound, startRun, toggleMenu } = ctx;
   // Esc from any mode: back to the driver's seat, desk and all (index.html
   // toCab, the same as the Fülke button). Each mode used to clear only
@@ -22,7 +23,120 @@ export function installInput(ctx) {
     state.tram = null; state.tour = null; state.passenger = null; state.follow = false; state.fly = null;
     state.cab = true; state.yaw = 0; state.pitch = -0.02; state.zoom = 1;
   };
+
+  const execPromptAction = (action) => {
+    if (!action) return;
+    if (action === "board_train") {
+      if (state.person) state.person.active = false;
+      backToCab();
+      state.messages = state.messages || [];
+      state.messages.push({ text: tt("🚆 Felszálltál a vonatra", "🚆 Boarded the train"), t: 2.5, tone: "good" });
+    } else if (action === "board_ai_train" && state.prompt && state.prompt.train) {
+      if (state.person) state.person.active = false;
+      if (window.__takeOver) window.__takeOver(state.prompt.train);
+    } else if (action === "board_car") {
+      if (state.person) state.person.active = false;
+      if (state.car) {
+        state.car.active = true;
+        state.fly = null; state.follow = false; state.followIdx = -1; state.passenger = null;
+        state.cab = false;
+        state.messages = state.messages || [];
+        state.messages.push({ text: tt("🚗 Beszálltál az autóba", "🚗 Entered the car"), t: 2.5, tone: "good" });
+      }
+    } else if (action === "board_traffic_car" && state.prompt && state.prompt.pos) {
+      if (state.person) state.person.active = false;
+      const q = state.prompt.pos;
+      const v = state.prompt.veh;
+      const yaw = Math.atan2(v.fx || 0, v.fz || 1);
+      const gy = (window.SIM && SIM.carSurf) ? SIM.carSurf(q.x, q.z, 0).y : 110;
+      state.car = makeCar(q.x, q.z, yaw, isFinite(gy) ? gy : 110, (v && v.mdl >= 0) ? (v.mdl % PLAYER_VEHICLES.length) : 0);
+      state.car.v = v ? v.v : 0;
+      state.car.active = true;
+      state.fly = null; state.follow = false; state.followIdx = -1; state.passenger = null;
+      state.cab = false;
+      state.messages = state.messages || [];
+      state.messages.push({ text: tt("🚗 Átvetted a jármű vezetését", "🚗 Took over vehicle"), t: 2.5, tone: "good" });
+    } else if (action === "board_tram") {
+      if (state.person) state.person.active = false;
+      if (state.prompt && state.prompt.ri !== undefined && window.__boardTram) {
+        window.__boardTram(state.prompt.ri, state.prompt.dep, false);
+      } else if (window.__tram) {
+        window.__tram();
+      }
+      state.messages = state.messages || [];
+      state.messages.push({ text: tt("🚋 Felszálltál a villamosra", "🚋 Boarded the tram"), t: 2.5, tone: "good" });
+    } else if (action === "exit_train") {
+      const c = route.at(driver.m);
+      const p0 = route.at(Math.max(0, driver.m - 2));
+      const p1 = route.at(driver.m + 2);
+      const fx = p1[0] - p0[0], fz = p1[1] - p0[1];
+      const len = Math.hypot(fx, fz) || 1;
+      const platX = c[0] + (fz / len) * 2.4;
+      const platN = -(c[1] + (-fx / len) * 2.4);
+      const gy = (window.SIM && SIM.demAt) ? SIM.demAt(platX, platN) : 110;
+      state.person = {
+        x: platX, n: platN, y: (isFinite(gy) ? gy : 110) + 0.55,
+        yaw: Math.atan2(fx, fz), pitch: 0,
+        v: [0, 0, 0],
+        onGround: true, flying: false,
+        charIdx: state.selectedCharIdx !== undefined ? state.selectedCharIdx : 0,
+        height: 1.82,
+        tintScale: state.selectedCharTint !== undefined ? state.selectedCharTint : 1.0,
+        heroAbilities: false,
+        walkDist: 0, phase: -1.0,
+        active: true, firstPerson: false
+      };
+      state.cab = false;
+      state.fly = null; state.follow = false; state.followIdx = -1;
+      state.messages = state.messages || [];
+      state.messages.push({ text: tt("🚶 Leszálltál a peronra", "🚶 Stepped out onto the platform"), t: 2.5, tone: "info" });
+    } else if (action === "exit_car") {
+      if (state.car) {
+        const fx = Math.sin(state.car.yaw), fy = Math.cos(state.car.yaw);
+        const doorX = state.car.x - fy * 1.8;
+        const doorN = state.car.n + fx * 1.8;
+        const gy = (window.SIM && SIM.carSurf) ? SIM.carSurf(doorX, doorN, state.car.y).y : state.car.y;
+        state.person = {
+          x: doorX, n: doorN, y: (isFinite(gy) ? gy : state.car.y) + 0.1,
+          yaw: state.car.yaw, pitch: 0,
+          v: [0, 0, 0],
+          onGround: true, flying: false,
+          charIdx: state.selectedCharIdx !== undefined ? state.selectedCharIdx : 0,
+          height: 1.82,
+          tintScale: state.selectedCharTint !== undefined ? state.selectedCharTint : 1.0,
+          heroAbilities: false,
+          walkDist: 0, phase: -1.0,
+          active: true, firstPerson: false
+        };
+        state.car.active = false;
+        state.fly = null; state.follow = false; state.followIdx = -1;
+        state.messages = state.messages || [];
+        state.messages.push({ text: tt("🚶 Kiszálltál a járműből", "🚶 Exited vehicle"), t: 2.5, tone: "info" });
+      }
+    } else if (action === "exit_tram") {
+      const c = state.camXZ || route.at(driver.m);
+      const gy = (window.SIM && SIM.demAt) ? SIM.demAt(c[0], c[1]) : 110;
+      state.person = {
+        x: c[0] + 2.0, n: c[1], y: (isFinite(gy) ? gy : 110) + 0.3,
+        yaw: state.yaw || 0, pitch: 0,
+        v: [0, 0, 0],
+        onGround: true, flying: false,
+        charIdx: state.selectedCharIdx !== undefined ? state.selectedCharIdx : 0,
+        height: 1.82,
+        tintScale: state.selectedCharTint !== undefined ? state.selectedCharTint : 1.0,
+        heroAbilities: false,
+        walkDist: 0, phase: -1.0,
+        active: true, firstPerson: false
+      };
+      state.tram = null; state.tramBar = false;
+      state.fly = null; state.follow = false; state.followIdx = -1;
+      state.messages = state.messages || [];
+      state.messages.push({ text: tt("🚶 Leszálltál a villamosról", "🚶 Stepped off the tram"), t: 2.5, tone: "info" });
+    }
+  };
   addEventListener("keydown", e => {
+    if (e.target && (e.target.tagName === "TEXTAREA" || e.target.isContentEditable ||
+        (e.target.tagName === "INPUT" && (e.target.type === "text" || e.target.type === "search" || e.target.type === "number")))) return;
     keys.add(e.code);
     // photo mode (main.js) owns Esc, Space and Z; the rest of its keys are the
     // free camera's
@@ -52,6 +166,7 @@ export function installInput(ctx) {
     // Drive a car: shift+A. It starts on the road nearest the camera (the
     // line's roads and the loaded city tiles), pointing along it.
     if (e.code === "KeyA" && e.shiftKey) {
+      keys.delete("KeyA");
       if (state.car && state.car.active) { state.car.active = false; return; }
       const c = state.camXZ || route.at(driver.m);
       let best = null, bd = 900;
@@ -121,8 +236,12 @@ export function installInput(ctx) {
         backToCab();
         e.preventDefault(); return;
       }
-      if (e.code === "KeyE" && state.person.heroAbilities) {
-        state.person.triggerBlast = true;
+      if (e.code === "KeyE") {
+        if (state.prompt && state.prompt.action) {
+          execPromptAction(state.prompt.action);
+        } else if (state.person.heroAbilities) {
+          state.person.triggerBlast = true;
+        }
         e.preventDefault(); return;
       }
       if (e.code === "KeyF") {
@@ -158,6 +277,22 @@ export function installInput(ctx) {
         backToCab();
         e.preventDefault(); return;
       }
+      if (e.code === "KeyE") {
+        if (state.prompt && state.prompt.action) {
+          execPromptAction(state.prompt.action);
+          e.preventDefault(); return;
+        }
+      }
+      if (e.code === "KeyV") {
+        state.car.vehIdx = ((state.car.vehIdx || 0) + 1) % PLAYER_VEHICLES.length;
+        const veh = PLAYER_VEHICLES[state.car.vehIdx];
+        state.messages = state.messages || [];
+        state.messages.push({
+          text: `🚗 ${tt(veh.name, veh.nameEn)} [${state.car.vehIdx + 1}/${PLAYER_VEHICLES.length}]`,
+          t: 3, tone: "good"
+        });
+        e.preventDefault(); return;
+      }
       if (e.code === "KeyC") { state.car.cockpit = !state.car.cockpit; return; }
       if (e.code === "KeyP") { state.paused = !state.paused; e.preventDefault(); return; }
       if (["Space", "KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE", "KeyR", "KeyF", "KeyX",
@@ -168,6 +303,12 @@ export function installInput(ctx) {
       if (e.code === "Escape") {
         backToCab();
         e.preventDefault(); return;
+      }
+      if (e.code === "KeyE") {
+        if (state.prompt && state.prompt.action) {
+          execPromptAction(state.prompt.action);
+          e.preventDefault(); return;
+        }
       }
       if (e.code === "KeyP") {
         state.paused = !state.paused;
@@ -340,7 +481,15 @@ export function installInput(ctx) {
     }
     // off / slow / fast, the three positions a real wiper switch has
     if (e.code === "KeyX") { state.wiperAuto = false; state.wiper = (state.wiper + 1) % 3; }
-    if (e.code === "KeyE") driver.acknowledge();
+    if (e.code === "KeyE") {
+      if (driver.vigWarn > 0 || driver.vigPenalty > 0) {
+        driver.acknowledge();
+      } else if (state.prompt && state.prompt.action) {
+        execPromptAction(state.prompt.action);
+      } else {
+        driver.acknowledge();
+      }
+    }
     if (e.code === "KeyJ" && !state.dark) driver.sand = !driver.sand;
     // Comma and full stop jump to the previous or next stop. Sixty-three
     // kilometres is a long way to drive to look at one bridge.
@@ -367,12 +516,12 @@ export function installInput(ctx) {
     if (e.code === "Digit3") state.speedMul = 16;
     if (e.code === "KeyT" && e.shiftKey) { if (state.tram) window.__tram(); else if (window.__tramBar) window.__tramBar(); }
     if (e.code === "KeyN" && e.shiftKey) { if (window.__skipStop) window.__skipStop(); return; }
-    // (⇧T used to fall through to this and switch the ground off as you
-    // boarded a tram; ⇧O turned the wires off with the orbit camera; in the
-    // dark timeline K and J also switched the sky and the sander)
-    if (e.code === "KeyT" && !e.shiftKey) state.show.terrain = !state.show.terrain;
-    if (e.code === "KeyR" && !e.shiftKey) state.show.track = !state.show.track;
-    if (e.code === "KeyK" && !e.shiftKey && !state.dark) state.show.sky = !state.show.sky;
+    // Layer toggle keys are protected against accidental presses: accessible via Alt+Shift+<Key>
+    // or in F3 Debug HUD mode.
+    const isDebugToggle = (e.altKey && e.shiftKey) || state.debugHud;
+    if (e.code === "KeyT" && !e.shiftKey && isDebugToggle) state.show.terrain = !state.show.terrain;
+    if (e.code === "KeyR" && !e.shiftKey && isDebugToggle) state.show.track = !state.show.track;
+    if (e.code === "KeyK" && !e.shiftKey && !state.dark && isDebugToggle) state.show.sky = !state.show.sky;
     if (e.code === "KeyB" && !e.shiftKey) {
       if (riverTraffic) {
         const allShips = [...(riverTraffic.ferries || []), ...(riverTraffic.ships || [])];
@@ -384,7 +533,7 @@ export function installInput(ctx) {
         }
       }
     }
-    if (e.code === "KeyV" && !e.shiftKey) {
+    if (((e.code === "KeyV" && e.altKey) || (e.code === "KeyV" && !e.shiftKey && state.followCarIdx >= 0))) {
       if (roadTraffic && roadTraffic.vehicles.length) {
         state.followCarIdx = (state.followCarIdx + 1 >= roadTraffic.vehicles.length) ? -1 : state.followCarIdx + 1;
         state.followIdx = -1; state.followShipIdx = -1; state.fly = null;
@@ -392,8 +541,8 @@ export function installInput(ctx) {
         state.yaw = 0; state.pitch = -0.05;
       }
     }
-    if (e.code === "KeyN") state.show.roads = !state.show.roads;
-    if (e.code === "KeyO" && !e.shiftKey) state.show.catenary = !state.show.catenary;
+    if (e.code === "KeyN" && !e.shiftKey && isDebugToggle) state.show.roads = !state.show.roads;
+    if (e.code === "KeyO" && !e.shiftKey && isDebugToggle) state.show.catenary = !state.show.catenary;
     // everything off: no panel, no read-outs, just the railway
     if (e.code === "KeyU" && window.__setBare) window.__setBare(((state.bareLevel || 0) + 1) % 3);
     if (e.code === "Tab") { state.map = !state.map; e.preventDefault(); }

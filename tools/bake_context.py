@@ -95,15 +95,27 @@ NAMED_COLOUR = {
     "silver": (0.72, 0.73, 0.75), "black": (0.16, 0.16, 0.17), "purple": (0.56, 0.44, 0.60),
     "violet": (0.66, 0.56, 0.74), "gold": (0.82, 0.68, 0.36), "copper": (0.40, 0.58, 0.50),
 }
+def _soften_rgb(rgb):
+    """Clamp raw hex OSM building/roof colours into a weathered pastel architectural
+    range (avoiding neon #ff6600 / #ffff00 / #00ff00 traffic-sign swatches)."""
+    if not rgb:
+        return None
+    import colorsys
+    h, s, v = colorsys.rgb_to_hsv(rgb[0], rgb[1], rgb[2])
+    if s > 0.36:
+        s = 0.36 + (s - 0.36) * 0.22
+    v = max(0.20, min(0.92, v * 0.90 + 0.05))
+    return tuple(round(c, 3) for c in colorsys.hsv_to_rgb(h, s, v))
+
 def osm_colour(v):
     if not v:
         return None
     v = v.strip().lower().replace(" ", "").replace("_", "")
     try:
         if v.startswith("#") and len(v) == 7:
-            return tuple(int(v[i:i + 2], 16) / 255 for i in (1, 3, 5))
+            return _soften_rgb(tuple(int(v[i:i + 2], 16) / 255 for i in (1, 3, 5)))
         if v.startswith("#") and len(v) == 4:
-            return tuple(int(v[i] * 2, 16) / 255 for i in (1, 2, 3))
+            return _soften_rgb(tuple(int(v[i] * 2, 16) / 255 for i in (1, 2, 3)))
     except ValueError:
         return None
     return NAMED_COLOUR.get(v)
@@ -389,7 +401,7 @@ def main():
         v = v.strip().lower()
         if v.startswith("#") and len(v) in (4, 7):
             if len(v) == 4: v = "#" + "".join(ch * 2 for ch in v[1:])
-            try: return tuple(round(int(v[i:i + 2], 16) / 255, 3) for i in (1, 3, 5))
+            try: return _soften_rgb(tuple(int(v[i:i + 2], 16) / 255 for i in (1, 3, 5)))
             except ValueError: return None
         return NAMED_COL.get(v)
     def num(v):
@@ -1145,6 +1157,13 @@ def main():
                         if (e.get("tags") or {}).get("man_made")]
     except Exception:
         structs = []
+    # Vasúttörténeti Park roundhouse & turntable (anchored near its water tower at 47.5422, 19.0968)
+    rx, ry = xy(47.5422, 19.0968)
+    anchors.append({"key": "roundhouse", "name": "Vasúttörténeti Park körfűtőház",
+                    "x": round(rx, 2), "y": round(ry, 2),
+                    "ang": 0.42, "hu": 54.0, "hv": 54.0, "h": 12.0})
+    print(f"  landmark  roundhouse   Vasúttörténeti Park          ({rx:.0f},{ry:.0f})")
+
     # Millennium Monument at Hősök tere (Budapest XIV, Városliget, km 1.6)
     hx, hy = xy(47.5149, 19.0778)
     anchors.append({"key": "hosok", "name": "Millenniumi emlékmű",

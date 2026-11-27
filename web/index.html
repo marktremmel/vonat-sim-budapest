@@ -162,6 +162,13 @@
   .mHubCard .meta b{font:700 12.5px "Archivo",sans-serif;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mHubCard .meta span{font:10px "IBM Plex Sans",sans-serif;color:#8ea9b8;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mHubCard.on{background:#12414a;border-color:#3fcbd2}
+  #mExpBar{margin:2px 0 11px}
+  #mExpBar .mExpHdr{font:600 10px "IBM Plex Sans",sans-serif;text-transform:uppercase;letter-spacing:.08em;color:#7ecbd0;margin:0 0 5px}
+  #mExpRow{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .mExpBtn{display:flex;align-items:center;gap:6px;background:rgba(18,65,74,.45);border:1px solid rgba(63,203,210,.28);border-radius:4px;padding:5px 8px;cursor:pointer;color:#dff3f5;font:600 11px "IBM Plex Sans",sans-serif;text-align:left;transition:all .14s ease}
+  .mExpBtn:hover{background:rgba(63,203,210,.22);border-color:#3fcbd2;transform:translateY(-1px)}
+  .mExpBtn i{font-style:normal;font-size:13px;line-height:1}
+  .mExpBtn span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #mLines{display:flex;gap:6px;margin:4px 0 12px}
   #mLines button{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:1px;
     background:rgba(255,255,255,.05);border:1px solid rgba(120,160,180,.22);color:#b7cad6;
@@ -301,10 +308,36 @@
     padding:5px 8px;background:rgba(8,16,22,.82);border:1px solid rgba(255,214,90,.45);border-radius:8px}
   #tramBar.on{display:flex} body.photo #tramBar{display:none}
   #tramBar b{font:600 10px "IBM Plex Sans",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#ffd65a;margin-right:4px}
-  #tramBar button{min-width:36px;min-height:34px;border-radius:5px;border:1px solid rgba(255,214,90,.35);background:rgba(40,34,14,.9);color:#fff3c8;
-    font:600 12.5px "IBM Plex Sans",sans-serif;touch-action:manipulation}
+  #tramBar button{min-width:34px;min-height:32px;border-radius:5px;border:1px solid rgba(255,214,90,.35);background:rgba(40,34,14,.9);color:#fff3c8;
+    font:600 12px "IBM Plex Sans",sans-serif;touch-action:manipulation;padding:0 6px}
   #tramBar button.on{background:#ffd65a;color:#221a00}
+  #tramBar button.bkk-bus{border-color:rgba(0,159,227,.55);background:rgba(10,36,56,.92);color:#ccefff}
+  #tramBar button.bkk-bus.on{background:#009fe3;color:#fff}
+  #tramBar button.bkk-trol{border-color:rgba(214,48,54,.55);background:rgba(52,14,18,.92);color:#ffd6d8}
+  #tramBar button.bkk-trol.on{background:#d4262e;color:#fff}
+  #tramBar button.bkk-m1{border-color:rgba(245,199,26,.65);background:rgba(58,46,8,.92);color:#fff0a8}
+  #tramBar button.bkk-m1.on{background:#f5c71a;color:#221800}
+  #tramBar button.bkk-m2{border-color:rgba(227,30,36,.65);background:rgba(56,12,14,.92);color:#ffd4d6}
+  #tramBar button.bkk-m2.on{background:#e31e24;color:#fff}
+  #tramBar button.bkk-m4{border-color:rgba(0,153,90,.65);background:rgba(8,46,28,.92);color:#c2ffe3}
+  #tramBar button.bkk-m4.on{background:#00995a;color:#fff}
+  #tramBar .sep{width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 4px}
   #tramBar button.x{color:#cdd;border-color:rgba(160,200,215,.3);background:rgba(20,34,44,.9);padding:0 8px}
+  #carBar{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:9;display:none;gap:4px;align-items:center;
+    padding:5px 8px;background:rgba(8,16,22,.82);border:1px solid rgba(110,190,235,.45);border-radius:8px;flex-wrap:wrap;max-width:94vw}
+  #carBar.on{display:flex} body.photo #carBar{display:none}
+  #carBar b{font:600 10px "IBM Plex Sans",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#9ed8ff;margin-right:4px}
+  #carBar button{min-height:32px;border-radius:5px;border:1px solid rgba(110,190,235,.35);background:rgba(18,32,44,.92);color:#e4f4ff;
+    font:600 12px "IBM Plex Sans",sans-serif;touch-action:manipulation;padding:0 8px;cursor:pointer}
+  #carBar button.on{background:#3da9fc;color:#05131f}
+  #carBar button.bkk-bus{border-color:rgba(0,159,227,.55);background:rgba(10,36,56,.92);color:#ccefff}
+  #carBar button.bkk-bus.on{background:#009fe3;color:#fff}
+  #carBar button.bkk-trol{border-color:rgba(214,48,54,.55);background:rgba(52,14,18,.92);color:#ffd6d8}
+  #carBar button.bkk-trol.on{background:#d4262e;color:#fff}
+  #carBar button.bkk-micro{border-color:rgba(122,204,36,.55);background:rgba(20,44,14,.92);color:#e6ffd1}
+  #carBar button.bkk-micro.on{background:#7acc24;color:#0b1a04}
+  #carBar .sep{width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 3px}
+  #carBar button.x{color:#cdd;border-color:rgba(160,200,215,.3);background:rgba(20,34,44,.9);padding:0 8px}
   #fpsBox{position:absolute;left:8px;bottom:54px;z-index:47;display:none;padding:2px 7px;border-radius:4px;background:rgba(8,16,22,.7);
     color:#9ff0c0;font:600 12px ui-monospace,Menlo,monospace;pointer-events:none}
   #fpsBox.on{display:block}
@@ -360,6 +393,12 @@
   #photoUI .phb button{flex:1;padding:9px;border-radius:4px;font:600 13px "IBM Plex Sans",sans-serif;cursor:pointer;
     background:rgba(255,255,255,.06);color:#dff3f5;border:1px solid rgba(120,160,180,.3)}
   #photoUI #phShoot{background:#f0b429;color:#1a1204;border-color:#f0b429}
+  #refOverlay{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;z-index:24;display:none;opacity:.45}
+  #refOverlay.on{display:block}
+  #refPanel{display:flex;flex-direction:column;gap:4px;margin-top:4px;padding:6px;border:1px dashed rgba(240,180,41,.38);border-radius:4px;background:rgba(240,180,41,.05)}
+  #refPanel .row2{margin:0}
+  #refPanel button.on{border-color:#f0b429;color:#ffe08a;background:rgba(240,180,41,.16)}
+  #refFile{font-size:10px;color:#b7cad6;max-width:100%}
   @media (max-width:700px){#photoUI{top:auto;height:46vh;width:auto;left:8px;right:8px}}
   input,textarea,select{-webkit-user-select:auto;user-select:auto}
   img{-webkit-user-drag:none}
@@ -439,6 +478,7 @@
   </script>
   <canvas id="gl"></canvas>
   <canvas id="hud"></canvas>
+  <img id="refOverlay" alt="">
   <div id="panel">
     <h1><span id="panelTitle">Dunakanyar Szimulátor</span><button class="fold" id="foldBtn" title="panel össze / szét" data-en-title="fold / unfold">▾</button></h1>
     <div id="buildTag" style="font-family:'IBM Plex Mono',monospace;font-size:9.5px;color:#6d8593;margin:-3px 0 8px;letter-spacing:0.08em;text-transform:uppercase"></div>
@@ -453,6 +493,7 @@
     <label class="chk"><input id="wxChange" type="checkbox" checked> <span data-en="changeable — fronts come through">változékony — frontok jönnek</span></label>
     <label><span data-en="Strength">Erősség</span> <input id="wxInt" type="range" min="0" max="2" step="0.02" value="1"></label>
     <label><span data-en="Danube">Duna</span> <input id="danSlider" type="range" min="-4" max="14" step="0.1" value="0"><span id="danOut" class="ro">±0.0 m</span></label>
+    <label><span data-en="Current">Sodrás</span> <input id="waterSpeedSlider" type="range" min="0" max="3" step="0.1" value="1"><span id="waterSpeedOut" class="ro">1.0×</span></label>
     <div id="wxNote"></div>
     </div>
 
@@ -478,8 +519,13 @@
     <label><span data-en="Depth of field amount">Mélységélesség mértéke</span> <input id="gfxDofAmt" type="range" min="0.04" max="1.2" step="0.02" value="0.12"></label>
     <label><span data-en="Motion blur amount">Elmosás mértéke</span> <input id="gfxMotionAmt" type="range" min="0.2" max="2.5" step="0.05" value="1"></label>
     <label><span data-en="Corner shading amount">Zugárnyék mértéke</span> <input id="gfxAOAmt" type="range" min="0.2" max="2" step="0.05" value="1"></label>
+    <label title="Valós idejű napfény-árnyékok épületektől, fáktól és járművektől." data-en-title="Real-time directional sun shadows from buildings, trees and vehicles."><span data-en="Shadows">Árnyékok</span> <select id="gfxShadow">
+        <option value="0" data-en="off">ki</option>
+        <option value="1" data-en="medium (1024)">közepes (1024)</option>
+        <option value="2" selected data-en="high (2048)">magas (2048)</option>
+      </select></label>
     <label title="Eddig a távolságig levelekből rajzolt fák, azon túl egyszerűbbek. Telefonon mindig 70 m." data-en-title="Trees drawn from single leaves up to this distance, simpler ones beyond. Always 70 m on a phone."><span data-en="Leafy trees up to">Lombos fák eddig</span> <select id="gfxLeafR">
-        <option value="0" data-en="auto (120–190 m)">auto (120–190 m)</option>
+        <option value="0" data-en="auto (140–260 m)">auto (140–260 m)</option>
         <option value="300">300 m</option>
         <option value="450">450 m</option>
         <option value="650" data-en="650 m — fast computer">650 m — erős gép</option>
@@ -593,9 +639,9 @@
       <dt>⇧Z</dt><dd>photo mode: time stops, a free camera, light, colour, depth of field, miniature</dd>
       <dt>G</dt><dd>sound on / off (station announcements too)</dd><dt>L</dt><dd>hill names</dd><dt>P</dt><dd>labels</dd>
       <dt>U</dt><dd>hide the interface</dd></dl>
-    <h3>Layers</h3>
-    <dl><dt>T V R K</dt><dd>terrain · vegetation · track · sky</dd>
-      <dt>B N O</dt><dd>buildings · roads · overhead line</dd></dl>
+    <h3>Layers (Debug)</h3>
+    <dl><dt>F3 / Alt+⇧ T R K</dt><dd>terrain · track · sky</dd>
+      <dt>Alt+⇧ N O</dt><dd>roads · catenary wires</dd></dl>
     <h3>Game</h3>
     <dl><dt>Missions</dt><dd>punctuality, stopping at the mark, safety, comfort, energy — stars, licence grades</dd>
       <dt>Daily challenge</dt><dd>a different mission every day, the same for everyone</dd>
@@ -658,6 +704,15 @@
         </div>
       </div>
     </div>
+    <div id="mExpBar">
+      <div class="mExpHdr" data-en="✨ Curated Moments — One-Click Diorama">✨ Élményutak — Egykattintásos Dioráma</div>
+      <div id="mExpRow">
+        <button type="button" class="mExpBtn" data-exp="danube"><i>🌅</i><span data-en="Danube Bend Sunset">Dunakanyar Naplemente</span></button>
+        <button type="button" class="mExpBtn" data-exp="tram"><i>🚋</i><span data-en="Grand Blvd Tram Ride">Körúti Villamosozás</span></button>
+        <button type="button" class="mExpBtn" data-exp="park_hero"><i>🌳</i><span data-en="Városliget Park & Hero">Városligeti Séta & Hős</span></button>
+        <button type="button" class="mExpBtn" data-exp="night_storm"><i>⛈️</i><span data-en="Night Storm Express">Éjszakai Vihar Expressz</span></button>
+      </div>
+    </div>
     <div id="mLines">
       <button data-line="line70"><b>70</b><span>Vác – Szob</span></button>
       <button data-line="line2"><b>2</b><span>Pilis – Esztergom</span></button>
@@ -705,6 +760,7 @@
   <div id="touch"><div class="tg" id="tL"></div><div class="tg" id="tR"></div></div>
   <div id="darkPanel"></div>
   <div id="tramBar"></div>
+  <div id="carBar"></div>
   <button id="moreBtn" title="További vezérlők" data-en-title="More controls">⋯</button>
   <div id="moreSheet"></div>
   <div id="fpsBox"></div>
@@ -742,6 +798,25 @@
     <label><span data-en="Flare">Csillanás</span><input id="phFlare" type="range" min="0" max="1" step="0.02" value="0"><output id="phFlareV"></output></label>
     <label><span data-en="Border">Keret</span><select id="phBorder"><option value="0" data-en="none">nincs</option><option value="1" data-en="print">fotó</option><option value="2">film</option></select><output></output></label>
     <label class="chk"><input id="phStamp" type="checkbox"> <span data-en="date stamp">dátumbélyeg</span></label>
+    <div class="grp" data-en="Reference photo overlay (Alt+P)">Referencia fotó illesztés (Alt+P)</div>
+    <div id="refPanel">
+      <div class="row2">
+        <button id="refToggle" data-en="Overlay On/Off">Fotó be/ki</button>
+        <button id="refSnap" data-en="Snap Camera">Kamera nézet</button>
+      </div>
+      <div class="row2">
+        <button class="refPre" data-pre="westend">Nyugati</button>
+        <button class="refPre" data-pre="oktogon">Oktogon</button>
+        <button class="refPre" data-pre="blaha">Blaha</button>
+        <button class="refPre" data-pre="deak">Deák</button>
+      </div>
+      <label><span data-en="Opacity">Átlátszóság</span><input id="refAlpha" type="range" min="0" max="100" step="1" value="45"><output id="refAlphaV">45%</output></label>
+      <input id="refFile" type="file" accept="image/*">
+      <div class="row2">
+        <button id="refClear" data-en="Clear">Törlés</button>
+        <button id="refCopyPose" data-en="Copy Pose JSON">Pozíció másolás</button>
+      </div>
+    </div>
     <div class="phb"><button id="phReset" data-en="Reset">Alaphelyzet</button><button id="phShoot" data-en="📷 Take">📷 Fotó</button></div>
   </div>
   <div id="photoStage"></div>
