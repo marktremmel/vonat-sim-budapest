@@ -6,9 +6,12 @@ export function compile(gl, vs, fs, tf) {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      if (gl.isContextLost())
+        throw new Error("WebGL context was lost during startup (close other heavy tabs or reload).");
       throw new Error(gl.getShaderInfoLog(s) + "\n" + src.split("\n")
         .map((l, i) => (i + 1) + ": " + l).slice(0, 90).join("\n"));
+    }
     gl.attachShader(p, s);
   }
   // Every VAO here assumes slot 0 is position, 1 is colour or instance data,
@@ -21,8 +24,11 @@ export function compile(gl, vs, fs, tf) {
   ]) gl.bindAttribLocation(p, loc, name);
   if (tf) gl.transformFeedbackVaryings(p, tf, gl.INTERLEAVED_ATTRIBS);
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    if (gl.isContextLost())
+      throw new Error("WebGL context was lost during shader link (close other heavy tabs or reload).");
     throw new Error(gl.getProgramInfoLog(p));
+  }
   const u = {}, a = {};
   const nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < nu; i++) {

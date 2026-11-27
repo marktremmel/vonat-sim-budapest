@@ -185,12 +185,13 @@ try {
           if (d < 45) leavesNear++;
         }
       }
-      return { leavesTotal, leavesNear, surfStep35Ms: surfMs };
+      return { leavesTotal, leavesNear, surfStep35Ms: surfMs, glError: window.SIM.glError ? window.SIM.glError() : -1 };
     })()`
   });
   const aVal = checkA?.result?.value;
   console.log("Check A (line70 surface + leaves):", JSON.stringify(aVal));
   if (!aVal || aVal.leavesNear < 1) errors.push(`Leaf VFX near camera check failed: ${JSON.stringify(aVal)}`);
+  if (aVal && aVal.glError) errors.push(`Non-zero gl.getError() on surface: ${aVal.glError}`);
   await capture("audit_1_surface_fovar_leaves.jpg");
 
   // ---- Check B: line70 Underground M2 Metro + BKK Red HUD + auto cruise speed > 45 km/h + frame time
@@ -215,13 +216,15 @@ try {
       const metroMs = +(performance.now() - t0).toFixed(1);
       return {
         ok: true, ref: r.ref, kmh: +(s.tram.v * 3.6).toFixed(1),
-        metroStep35Ms: metroMs, metroRoutes: tr.routes.filter(x => x.mode === "metro").length
+        metroStep35Ms: metroMs, metroRoutes: tr.routes.filter(x => x.mode === "metro").length,
+        glError: window.SIM.glError ? window.SIM.glError() : -1
       };
     })()`
   });
   const bVal = checkB?.result?.value;
   console.log("Check B (line70 M2 HUD + perf):", JSON.stringify(bVal));
   if (!bVal?.ok || bVal.kmh < 45) errors.push(`M2 auto cruise speed check failed: ${JSON.stringify(bVal)}`);
+  if (bVal && bVal.glError) errors.push(`Non-zero gl.getError() in Metro: ${bVal.glError}`);
   await new Promise(r => setTimeout(r, 250));
   await capture("audit_2_metro_m2_hud.jpg");
 

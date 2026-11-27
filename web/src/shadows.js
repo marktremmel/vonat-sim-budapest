@@ -144,8 +144,7 @@ void main() {
 
 const SHD_NULL_FS = `#version 300 es
 precision mediump float;
-out vec4 fc;
-void main() { fc = vec4(0.0); }`;
+void main() {}`;
 
 const SHD_FOL_FS = `#version 300 es
 precision mediump float;
@@ -177,6 +176,7 @@ export class ShadowMap {
     this.size = 0;
     this.radius = 285;
     this.active = false;
+    this.broken = false;
     this.lightVP = new Float32Array(16);
     this.tex = null;
     this.fbo = gl.createFramebuffer();
@@ -202,12 +202,19 @@ export class ShadowMap {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.tex, 0);
     gl.drawBuffers([gl.NONE]);
     gl.readBuffer(gl.NONE);
+    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, null);
+    if (st !== gl.FRAMEBUFFER_COMPLETE) {
+      console.warn("ShadowMap FBO incomplete:", st);
+      gl.deleteTexture(this.tex); this.tex = null;
+      this.size = 0; this.active = false; this.broken = true;
+    }
   }
 
   /** Build texel-snapped directional orthographic lightVP ahead of camera */
   update(camEye, fwd, sunDir, tier = 2) {
+    if (this.broken) { this.active = false; return false; }
     const t = (tier === 0 || sunDir[1] <= 0.04) ? 0 : (tier === 1 ? 1 : 2);
     this.tier = t;
     if (!t) { this.active = false; return false; }
@@ -248,8 +255,10 @@ export class ShadowMap {
   render(o) {
     if (!this.active || !this.tex) return;
     const gl = this.gl;
-    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
-    const prevVp = gl.getParameter(gl.VIEWPORT);
+    // Unbind shadow map from TEXTURE3 before rendering into its attached FBO to avoid feedback loops
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.viewport(0, 0, this.size, this.size);
     gl.colorMask(false, false, false, false);
@@ -329,7 +338,6 @@ export class ShadowMap {
     gl.bindVertexArray(null);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.colorMask(true, true, true, true);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
-    gl.viewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 }

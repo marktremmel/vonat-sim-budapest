@@ -123,11 +123,33 @@ export async function boot(assets) {
   await step(tt("textúrák", "textures"), 0.71);
   const world = assets.world, routeData = assets.route;
   const cv = document.getElementById("gl");
-  const gl = cv.getContext("webgl2", { antialias: false, depth: true });
-  if (!gl) {
-    document.getElementById("err").textContent =
-      "This needs WebGL2. Try a different browser."; return;
+  cv.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    state.paused = true;
+    const el = document.getElementById("err");
+    if (el) el.textContent = tt("A WebGL grafikus kontextus megszakadt — töltsd újra az oldalt.", "WebGL context lost — reloading or close extra tabs.");
+  }, false);
+  cv.addEventListener("webglcontextrestored", () => { location.reload(); }, false);
+  let gl = cv.getContext("webgl2", { antialias: false, depth: true, powerPreference: "high-performance" });
+  if (!gl || gl.isContextLost()) gl = cv.getContext("webgl2", { antialias: false, depth: true });
+  if (!gl || gl.isContextLost()) {
+    const msg = !gl
+      ? "This needs WebGL2. Try a different browser."
+      : tt("WebGL kontextus elfogyott (Safari/GPU limit) — zárj be pár fület és frissíts rá (Cmd+R).",
+           "WebGL context lost on startup (browser GPU limit) — close extra tabs and reload.");
+    document.getElementById("err").textContent = msg;
+    window.__loadFail && window.__loadFail(msg);
+    return;
   }
+  addEventListener("pagehide", (e) => {
+    if (!e.persisted && gl && !gl.isContextLost()) {
+      const ext = gl.getExtension("WEBGL_lose_context");
+      if (ext) ext.loseContext();
+    }
+  });
+  addEventListener("pageshow", (e) => {
+    if (e.persisted && gl && gl.isContextLost()) location.reload();
+  });
 
   const hud = document.getElementById("hud");
   const hx = hud.getContext("2d");
@@ -4366,6 +4388,7 @@ export async function boot(assets) {
   // ---- loop
   let last = performance.now(), fps = 60, acc = 0;
   function frame(now, byHand) {
+    if (gl.isContextLost()) return;
     const jsT0 = performance.now();
     // Clamped at zero as well as at the top: a timestamp that goes backwards
     // — a clock adjustment, a tab resuming, a hand-driven tick — would give a
@@ -6919,6 +6942,7 @@ export async function boot(assets) {
     unified: { frame: UNIFIED_FRAME, localToUnified, unifiedToLocal, geoToUnified, unifiedToGeo, geoToLocal, localToGeo, offsets: LINE_OFFSETS },
     traffic, playerTrain, sound, roadTraffic, trainSide,
     riverTraffic, setRefPhoto,
+    glError: () => gl.getError(),
     shadowMap: () => shadowMap,
     triggerImpact: (x, n, power = 1.2) => triggerDestructionImpact(x, (demAt(x, n) || 105), n, power, { planeCrash: true }),
     dyn: () => ({
