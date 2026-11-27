@@ -1271,4 +1271,15 @@ export class StreetBits {
     return out;
   }
   each(fn) { for (const m of this.built.values()) if (m) fn(m); }
+
+  eachNear(x, n, r, fn) {
+    const lim = r + SB_CHUNK;
+    for (const [k, m] of this.built) {
+      if (!m) continue;
+      const sep = k.indexOf(",");
+      const cx = (parseInt(k.slice(0, sep), 10) + 0.5) * SB_CHUNK;
+      const cn = (parseInt(k.slice(sep + 1), 10) + 0.5) * SB_CHUNK;
+      if (Math.abs(cx - x) <= lim && Math.abs(cn - n) <= lim) fn(m);
+    }
+  }
 }

@@ -122,6 +122,18 @@ export async function boot(assets) {
   };
   await step(tt("textúrák", "textures"), 0.71);
   const world = assets.world, routeData = assets.route;
+  async function fetchJsonRetry(url, retries = 2) {
+    for (let i = 0; i <= retries; i++) {
+      try {
+        const r = await fetch(url);
+        if (r.ok) return await r.json();
+        if (r.status === 404) return null;
+      } catch {}
+      if (i < retries) await new Promise(res => setTimeout(res, 220 * (i + 1)));
+    }
+    return null;
+  }
+  const IS_SAFARI = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
   const cv = document.getElementById("gl");
   cv.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
@@ -356,9 +368,9 @@ export async function boot(assets) {
     const fams = new Int32Array(KIT_FAMILIES.length * 2);
     let size = [1024, 1024];
     try {
-      const meta = await fetch(base + "facade_kit.json").then(r => r.ok ? r.json() : null);
+      const meta = await fetchJsonRetry(base + "facade_kit.json");
       if (meta && meta.sheets > 0 && meta.families) {
-        const useLite = !!state.lite;
+        const useLite = !!state.lite || IS_SAFARI;
         const colUrl = base + (useLite && meta.liteAtlas ? "facade_kit_lite.webp" : "facade_kit.webp");
         const mskUrl = base + (useLite && meta.liteAtlas ? "facade_kit_mask_lite.png" : "facade_kit_mask.png");
         const imgs = await Promise.all([loadImage(colUrl).catch(() => loadImage(base + "facade_kit.webp")),
@@ -2001,7 +2013,7 @@ export async function boot(assets) {
   const placeNames = new Set((routeData.places || []).map(p => p.name));
   const ctxRoadIds = new Set((ctx.roads && ctx.roads.ids) || []);
   try {
-    const cityIndex = await fetch((window.DATA_BASE || "data/") + "city/index.json").then(r => r.ok ? r.json() : null);
+    const cityIndex = await fetchJsonRetry((window.DATA_BASE || "data/") + "city/index.json");
     if (cityIndex) {
       const widths = cityIndex.widths;
       const waterAt = (north) => wA + wB * north;
@@ -2279,7 +2291,7 @@ export async function boot(assets) {
   let kisvasut = null, kisTrack = null;
   const kisDyn = dynamicVao();
   try {
-    const kd = await fetch(`${window.DATA_BASE || "data/"}kisvasut.json`).then(r => r.ok ? r.json() : null);
+    const kd = await fetchJsonRetry(`${window.DATA_BASE || "data/"}kisvasut.json`);
     const lineK = new URLSearchParams(location.search).get("line") || "line70";
     if (kd && lineK === "line70") {
       kisvasut = new Kisvasut(kd, demAt);
@@ -2349,19 +2361,19 @@ export async function boot(assets) {
   const tlDyn = dynamicVao();                 // traffic signals near the camera
   const walkDyn = dynamicVao();               // people walking near the camera
   try {
-    const td = await fetch(`${window.DATA_BASE || "data/"}trams.json`).then(r => r.ok ? r.json() : null);
+    const td = await fetchJsonRetry(`${window.DATA_BASE || "data/"}trams.json`);
     if (td) trams = new Trams(td, assets.world.near, demAt, (n) => wA + wB * n, (x, n) => coverAt(x, n) === 9, railDistAt);
   } catch (e) { console.warn("trams unavailable", e); }
   // streams and ditches (streams.js), meshed in 1 km chunks round the camera
   let streams = null;
   try {
-    const sd = await fetch(`${window.DATA_BASE || "data/"}streams.json`).then(r => r.ok ? r.json() : null);
+    const sd = await fetchJsonRetry(`${window.DATA_BASE || "data/"}streams.json`);
     if (sd) streams = new Streams(sd, assets.world.near, demAt, (x, n) => coverAt(x, n) === 9);
   } catch (e) { console.warn("streams unavailable", e); }
   // stops, shelters, bins, benches, fences in Budapest (streetbits.js)
   let streetBits = null;
   try {
-    const sb = city ? await fetch(`${window.DATA_BASE || "data/"}streetbits.json`).then(r => r.ok ? r.json() : null) : null;
+    const sb = city ? await fetchJsonRetry(`${window.DATA_BASE || "data/"}streetbits.json`) : null;
     if (sb) streetBits = new StreetBits(sb, assets.world.near, demAt, (x, n) => onRoadCarriageway(x, n, 0.3),
       (x, n) => { const r = railDistAt(x, n); return r && isFinite(r.d) ? r.d : 1e9; });
   } catch (e) { console.warn("street bits unavailable", e); }
@@ -2370,7 +2382,7 @@ export async function boot(assets) {
   // horses in their paddocks (tools/bake_horses.py), within 5 km of the line
   let horsesMesh = null;
   try {
-    const hd = await fetch(`${window.DATA_BASE || "data/"}horses.json`).then(r => r.ok ? r.json() : null);
+    const hd = await fetchJsonRetry(`${window.DATA_BASE || "data/"}horses.json`);
     if (hd) {
       const nr = assets.world.near, [mlat, mlon] = metresPerDegree(nr.frame_lat ?? (nr.south + nr.north) / 2);
       const pl = hd.places.map(([la, lo]) => ({ x: (lo - nr.west) * mlon, n: (la - nr.south) * mlat }))
@@ -2858,8 +2870,9 @@ export async function boot(assets) {
     // slow and comes back when they recover, so a weaker machine stays smooth
     const scale = Math.max(0.6, Math.round(Math.min(w, h) / 300)
       / ((state.sharp || 1.4) * (state.dynRes || 1)));
-    RES.w = Math.max(320, Math.min(2600, Math.round(w / scale)));
-    RES.h = Math.max(180, Math.min(1600, Math.round(h / scale)));
+    const maxW = IS_SAFARI ? 1920 : 2600, maxH = IS_SAFARI ? 1200 : 1600;
+    RES.w = Math.max(320, Math.min(maxW, Math.round(w / scale)));
+    RES.h = Math.max(180, Math.min(maxH, Math.round(h / scale)));
     sizeTarget(RES.w, RES.h);
     sizeBloom(RES.w, RES.h);
     fitReflect();
@@ -6194,7 +6207,8 @@ export async function boot(assets) {
       // drawn, dense; the understorey only within 100 m and with fewer
       const fp = [[16, leafR0, 1, 0], [46, leafR0, 1, 0]];
       if ((state.cityR || 3200) > 2000) fp.push([7, Math.min(leafR0, 100), 0.6, 1]);
-      const shadowTier = state.lite ? 0 : (state.gfx && state.gfx.shadows != null ? state.gfx.shadows : 2);
+      const defSh = IS_SAFARI ? 1 : 2;
+      const shadowTier = state.lite ? 0 : (state.gfx && state.gfx.shadows != null ? state.gfx.shadows : defSh);
       folO = {
         vp, eye: camEye, nearR: leafR0, sunDir, season: season4, decks,
         wind: wind4, realShadows: shadowTier > 0 && !!shadowMap,
@@ -6239,16 +6253,18 @@ export async function boot(assets) {
       // (the sky's mirror is the same flip with no translation)
       const skyR = M4.mul(skyVP, new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
       drawWorld(mVP, mEye, { reflect: true, invVP: M4.invert(mVP), skyInvVP: M4.invert(skyR) });
+      gl.flush();
     }
 
     // where the grass must not grow, and the corridor's height (grass.js)
     if (!inMetroNow && grass && grassRadius() > 0) {
       const greenGround = [corridor];
       const parkMeshes = [];
+      const gr = grassRadius();
       const blocked = [roadMesh, yardMesh, platMesh, bufMesh, trkDown, trkUp, lmMesh];
       if (hz4Mesh.count) blocked.push(hz4Mesh);
       if (metroSurfMesh.count) blocked.push(metroSurfMesh);
-      if (city) city.each(m => {
+      if (city) city.eachNear(camEye[0], -camEye[2], gr, m => {
         if (m.roads) blocked.push(m.roads);
         if (m.polys) blocked.push(m.polys);
         if (m.parts) blocked.push(m.parts);
@@ -6256,27 +6272,29 @@ export async function boot(assets) {
         if (m.x) blocked.push(m.x);
         if (m.parks) parkMeshes.push(m.parks);
       });
-      if (streetBits) streetBits.each(m => blocked.push(m));
+      if (streetBits) streetBits.eachNear(camEye[0], -camEye[2], gr, m => blocked.push(m));
       if (streams) streams.each(m => blocked.push(m));
-      grass.updateMask(camEye[0], camEye[2], greenGround, blocked, grassRadius(), parkMeshes);
+      grass.updateMask(camEye[0], camEye[2], greenGround, blocked, gr, parkMeshes);
     }
     // ---- directional sun shadow depth pass
     if (!inMetroNow && shadowMap) {
-      const shTier = state.lite ? 0 : (state.gfx && state.gfx.shadows != null ? state.gfx.shadows : 2);
+      const defSh = IS_SAFARI ? 1 : 2;
+      const shTier = state.lite ? 0 : (state.gfx && state.gfx.shadows != null ? state.gfx.shadows : defSh);
       if (shadowMap.update(camEye, fwd, sunDir, shTier)) {
+        const sr = shadowMap.radius;
         const trkCasters = [
           lmMesh, hz4Mesh, metroSurfMesh, partsMesh, shedMesh, trainDyn, tramDyn, carDyn,
           airDyn, shipDyn, kisDyn, lampDyn, tlDyn, sigDyn, xingDyn,
           peopleDyn, walkDyn, heroDyn
         ];
         if (structMesh.count && state.show.structs) trkCasters.push(structMesh);
-        if (streetBits) streetBits.each(m => { if (m && m.count) trkCasters.push(m); });
-        if (city) city.each(m => {
+        if (streetBits) streetBits.eachNear(camEye[0], -camEye[2], sr, m => { if (m && m.count) trkCasters.push(m); });
+        if (city) city.eachNear(camEye[0], -camEye[2], sr, m => {
           for (const k of ["polys", "parts", "lm", "st", "pk"]) if (m[k] && m[k].count) trkCasters.push(m[k]);
         });
         let bldNSh = 0;
         if (state.show.buildings && state.show.boxes) {
-          bldNSh = gatherBuildings(camEye[0], -camEye[2], shadowMap.radius + 80);
+          bldNSh = gatherBuildings(camEye[0], -camEye[2], sr + 80);
           if (bldNSh > 0) {
             gl.bindBuffer(gl.ARRAY_BUFFER, bBuf);
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, bInst, 0, bldNSh * 8);
@@ -6294,6 +6312,7 @@ export async function boot(assets) {
           eye: camEye, sunDir, season: season4, wind: wind4, time: (performance.now() * 0.001) % 3600,
           setCraters,
         });
+        gl.flush();
       }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);

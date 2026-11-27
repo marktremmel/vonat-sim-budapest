@@ -127,6 +127,7 @@ export function bindSettings(state, {
       const p0 = loadPrefs();
       if (p0.gfx && p0.gfx.shadows != null) el.value = String(p0.gfx.shadows);
       else if (document.body.classList.contains("touch")) el.value = "0";
+      else if (/^((?!chrome|android).)*safari/i.test(navigator.userAgent)) el.value = "1";
       state.gfx.shadows = +el.value;
       el.addEventListener("change", () => {
         state.gfx.shadows = +el.value;

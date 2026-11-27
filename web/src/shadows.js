@@ -93,7 +93,7 @@ layout(location = 4) in vec4 aExt;
 uniform mat4 uLightVP;
 uniform vec3 uEye, uSunDir;
 uniform vec4 uSeason, uWind;
-uniform float uTime;
+uniform float uTime, uShadowRad;
 out vec2 vUv;
 out float vKind, vSp, vSeed, vCard;
 ${VEG_BAND_GLSL}
@@ -105,7 +105,7 @@ void main() {
   int sp = int(aFoot.w + 0.5);
   float wide = aDim.y, seed = aDim.z, d = length(aFoot.xyz - uEye);
   vec2 nf = vegBand(aExt.w, seed);
-  if (d > nf.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (d > min(nf.y, uShadowRad)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float cf, rw, dens, trunkF, cardF; int shape;
   folSpecies(sp, cf, rw, shape, dens, trunkF, cardF);
   float R = rw * wide, Hc = (1.0 - cf) * tall * 0.5;
@@ -125,9 +125,9 @@ void main() {
     P = foot + off + dv * max(trunkF * wide, 0.05) * aC.w;
     vUv = vec2(0.0);
   } else {
-    float budget = aExt.z * mix(1.0, 0.45, smoothstep(nf.y * 0.25, nf.y, d));
+    float budget = aExt.z * 0.55 * mix(1.0, 0.45, smoothstep(nf.y * 0.25, nf.y, d));
     if (aC.w >= budget) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    float hs = cardF * min(0.65 * R + 0.35 * Hc, 1.1 * R) * (0.75 + 0.5 * aC.z) * inversesqrt(max(budget, 0.2));
+    float hs = cardF * 1.25 * min(0.65 * R + 0.35 * Hc, 1.1 * R) * (0.75 + 0.5 * aC.z) * inversesqrt(max(budget, 0.2));
     vec3 A = foot + off;
     vec3 lDir = normalize(uSunDir);
     vec3 rgt = cross(lDir, vec3(0.0, 1.0, 0.0));
@@ -285,7 +285,7 @@ export class ShadowMap {
       if (o.polyMesh && o.polyMesh.count && o.polyCells) {
         gl.bindVertexArray(o.polyMesh.vao);
         for (const c of o.polyCells) {
-          if (Math.abs(c.cx - o.kx) > 2 || Math.abs(c.cy - o.kz) > 2) continue;
+          if (Math.abs(c.cx - o.kx) > 1 || Math.abs(c.cy - o.kz) > 1) continue;
           gl.drawArrays(gl.TRIANGLES, c.start, c.count);
         }
       }
@@ -331,6 +331,7 @@ export class ShadowMap {
       gl.uniform4fv(U.uSeason, o.season);
       gl.uniform4fv(U.uWind, o.wind || [1, 0, 2.5, 1.3]);
       gl.uniform1f(U.uTime, o.time);
+      if (U.uShadowRad) gl.uniform1f(U.uShadowRad, this.radius + 35);
       gl.bindVertexArray(o.foliage.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, o.foliage.mesh.nIdx, gl.UNSIGNED_SHORT, 0, o.foliage.trees);
     }

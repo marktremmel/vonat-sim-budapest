@@ -83,4 +83,11 @@ export class CityTiles {
   }
 
   each(fn) { for (const L of this.loaded.values()) fn(L.meshes); }
+
+  eachNear(x, y, r, fn) {
+    const lim = r + 800;
+    for (const L of this.loaded.values()) {
+      if (Math.abs(L.cx - x) <= lim && Math.abs(L.cy - y) <= lim) fn(L.meshes);
+    }
+  }
 }
