@@ -22,8 +22,8 @@ import { readFileSync } from "node:fs";
 import { Route, Driver, STOCKS } from "../web/src/route.js";
 import { Traffic, trackLayout, sideOnLoops } from "../web/src/traffic.js";
 import { unpackRails } from "../web/src/geom.js";
-import { RunScore } from "../web/src/score.js";
-import { dailyMission, MISSIONS } from "../web/src/missions.js";
+import { RunScore, BkkRunScore, StuntRunScore, BKK_CATS, STUNT_CATS } from "../web/src/score.js";
+import { dailyMission, MISSIONS, BKK_MISSIONS } from "../web/src/missions.js";
 import { Solids } from "../web/src/collide.js";
 import { TrainWreck, trackGround } from "../web/src/wreck.js";
 import { UNIFIED_FRAME, localToUnified, unifiedToLocal, geoToUnified, unifiedToGeo, geoToLocal, localToGeo, MultiRoute } from "../web/src/unified.js";
@@ -254,6 +254,55 @@ for (const [line, suffix] of [["line 70", ""], ["line 2", "_line2"], ["S21", "_s
   ok(finite && w.settled, "a derailed train comes to rest", `${w.t.toFixed(1)} s`);
   ok(off[0] > 5 && Math.max(...off.map(Math.abs)) < 200, "the leading car leaves to the outside of the curve", `${off[0].toFixed(1)} m out`);
   ok(roll0 > 60, "the leading car goes over", `${roll0.toFixed(0)}°`);
+}
+
+// ---------------------------------------------------------- 9. BKK & stunt runs
+{
+  const ids = new Set(BKK_MISSIONS.map(m => m.id));
+  ok(BKK_MISSIONS.length >= 5 && ids.size === BKK_MISSIONS.length, "BKK_MISSIONS has >=5 unique missions", `${BKK_MISSIONS.length} entries`);
+  ok(BKK_CATS.length === 5 && STUNT_CATS.length === 4, "BKK_CATS (5) and STUNT_CATS (4) defined");
+  for (const m of BKK_MISSIONS) {
+    if (m.type === "bkk") ok(!!m.ref && m.stopsCount >= 3, `BKK shift "${m.id}" valid`, `${m.ref} (${m.mode})`);
+    else ok(m.type === "stunt" && !!m.vehId && m.timeLimit >= 60 && m.waypoints.length >= 4, `Stunt run "${m.id}" valid`, `${m.vehId} (${m.waypoints.length} gates)`);
+  }
+
+  // BkkRunScore clean shift vs missed stop
+  const bm = BKK_MISSIONS.find(m => m.type === "bkk");
+  const stops = [{ s: 300, name: "A" }, { s: 700, name: "B" }, { s: 1100, name: "C" }];
+  const cleanBkk = new BkkRunScore(bm, stops, 36000);
+  for (const st of stops) {
+    cleanBkk.recordStep(10, { s: st.s - 2, v: 6, prevV: 6, doors: false, throttle: 0.4 });
+    cleanBkk.recordStep(0.5, { s: st.s, v: 0, prevV: 0.5, doors: true, throttle: 0 });
+    const evDone = cleanBkk.recordStep(4.2, { s: st.s, v: 0, prevV: 0, doors: true, throttle: 0 });
+    ok(evDone && evDone.type === "dwell_done", `BkkRunScore dwell completes at ${st.name}`);
+    cleanBkk.recordStep(0.1, { s: st.s, v: 0, prevV: 0, doors: false, throttle: 0 });
+  }
+  const cleanRes = cleanBkk.result();
+  ok(cleanRes.total >= 90 && cleanRes.stars === 3 && cleanRes.stopsMissed === 0, "clean BKK shift scores >=90% & 3 stars", `${cleanRes.total}% (${cleanRes.stars}★)`);
+
+  const missBkk = new BkkRunScore(bm, stops, 36000);
+  missBkk.recordStep(15, { s: 340, v: 10, prevV: 10, doors: false, throttle: 0.5 });
+  const missRes = missBkk.result();
+  ok(missRes.stopsMissed === 1 && missRes.total < cleanRes.total, "skipping a stop records stopsMissed and lowers score", `missed=${missRes.stopsMissed}, total=${missRes.total}%`);
+
+  // StuntRunScore clean checkpoints + jumps vs wipeout
+  const sm = BKK_MISSIONS.find(m => m.type === "stunt");
+  const wps = sm.waypoints.slice(0, 4);
+  const cleanStunt = new StuntRunScore(sm, wps);
+  // two clean bunny-hops
+  for (let j = 0; j < 2; j++) {
+    cleanStunt.recordStep(0.3, { x: 0, n: 0, airY: 0.45, bail: null });
+    cleanStunt.recordStep(0.3, { x: 0, n: 0, airY: 0.30, bail: null });
+    cleanStunt.recordStep(0.1, { x: 0, n: 0, airY: 0.0, bail: null });
+  }
+  for (const w of wps) cleanStunt.recordStep(5, { x: w.x, n: w.n, airY: 0, bail: null });
+  const sRes = cleanStunt.result();
+  ok(cleanStunt.finished && sRes.gatesHit === 4 && sRes.jumps === 2 && sRes.total >= 80, "clean StuntRunScore finishes with >=80%", `${sRes.total}% (${sRes.stars}★, ${sRes.jumps} jumps)`);
+
+  const bailStunt = new StuntRunScore(sm, wps);
+  bailStunt.recordStep(1, { x: 0, n: 0, airY: 0, bail: { t: 0.1 } });
+  const bRes = bailStunt.result();
+  ok(bRes.wipeouts === 1 && bRes.cats.clean < 100, "wipeout reduces StuntRunScore clean rating", `clean=${bRes.cats.clean}`);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");

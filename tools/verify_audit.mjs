@@ -40,6 +40,7 @@ const server = http.createServer((req, res) => {
 });
 
 let chrome = null, ws = null;
+const errors = [], warnings = [];
 try {
   await new Promise(r => server.listen(HTTP_PORT, r));
   console.log(`HTTP server on http://127.0.0.1:${HTTP_PORT}`);
@@ -71,7 +72,7 @@ try {
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
 
   let msgId = 1;
-  const callbacks = new Map(), errors = [], warnings = [];
+  const callbacks = new Map();
   ws.onmessage = (evt) => {
     const msg = JSON.parse(evt.data);
     if (msg.method === "Runtime.exceptionThrown") {
@@ -299,6 +300,8 @@ try {
   if (warnings.length) console.warn(warnings.join("\n"));
   if (errors.length) process.exitCode = 1;
 } finally {
+  if (errors.length) console.error("Captured errors:", errors);
+  if (warnings.length) console.warn("Captured warnings:", warnings);
   if (ws) try { ws.close(); } catch {}
   if (chrome) try { chrome.kill(); } catch {}
   try { server.close(); } catch {}

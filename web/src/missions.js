@@ -90,6 +90,45 @@ export const DISPATCH = [
     text_en: "One train an hour each way, long single-track sections on the plain. One mistake and the whole line slips." },
 ];
 
+export const BKK_MISSIONS = [
+  { id: "bkk-tram2-danube", tier: 0, type: "bkk", line: "line70", ref: "2", mode: "tram", stopsCount: 5,
+    hour: 10.5, day: 165, wx: "derult", title: "2-es villamos · Duna-korzó", title_en: "Tram 2 · Danube Promenade",
+    text: "KCSV-7 járművel a pesti rakparton: pontos megállás a peronoknál, 4 másodperces ajtónyitás és szoros menetrendtartás.",
+    text_en: "Drive the KCSV-7 along the Pest embankment: crisp platform stops, 4-second door dwells, and tight timetable keeping." },
+  { id: "bkk-bus7e-rakoczi", tier: 0, type: "bkk", line: "line70", ref: "7E", mode: "bus", stopsCount: 4,
+    hour: 8.5, day: 140, wx: "gomolyos", title: "7E gyorsbusz · Rákóczi út", title_en: "7E Express Bus · Rákóczi út",
+    text: "Csuklós Mercedes Citaro G reggeli csúcsban: finom fékezés az utasoknak, nyitott ajtós biztonság és pontos csere.",
+    text_en: "Articulated Citaro G in the morning rush: smooth passenger braking, door safety, and punctual express stops." },
+  { id: "bkk-m3-panda", tier: 0, type: "bkk", line: "line70", ref: "M3", mode: "metro", stopsCount: 5,
+    hour: 17.5, day: 210, wx: "derult", title: "M3 Metró · Belvárosi műszak", title_en: "M3 Metro · Downtown Shift",
+    text: "Fehér M3 Panda szerelvény a belvárosi alagútban: figyeld az állomásharangot, állj meg pontosan és tartsd a követést.",
+    text_en: "White M3 Panda train under downtown Budapest: listen for the station chime, nail platform marks, and hold headway." },
+  { id: "stunt-bubi-belvaros", tier: 0, type: "stunt", line: "line70", vehId: "bubi", timeLimit: 150,
+    hour: 16.5, day: 170, wx: "derult", title: "MOL Bubi · Belvárosi sprint", title_en: "MOL Bubi · Downtown Sprint",
+    text: "Időre menő belvárosi ügyességi futam a Deák tértől a Blaháig! Kövesd a cián kapukat és ugrass [Space] gombbal bónuszpontokért.",
+    text_en: "Timed downtown checkpoint sprint from Deák tér to Blaha! Hit every cyan gate and bunny-hop [Space] for stunt bonuses." ,
+    startPos: { x: 21367, n: 4626 },
+    waypoints: [
+      { name: "Deák / Erzsébet tér", x: 21150, n: 4615 },
+      { name: "Szent István-bazilika", x: 21045, n: 4927 },
+      { name: "Országház / Kossuth tér", x: 20571, n: 5616 },
+      { name: "Nyugati tér", x: 21277, n: 6005 },
+      { name: "Oktogon", x: 21818, n: 5427 },
+      { name: "Blaha Lujza tér", x: 22359, n: 4460 },
+    ] },
+  { id: "stunt-scooter-danube", tier: 0, type: "stunt", line: "line70", vehId: "escooter", timeLimit: 140,
+    hour: 18.2, day: 195, wx: "anticiklon", title: "E-Roller · Déli Duna-part", title_en: "E-Scooter · South Danube Run",
+    text: "Naplementés rolleres ellenőrzőpont-futam az Astoriától a Bálnáig és a Nehru partig — kerüld el a bukásokat!",
+    text_en: "Golden-hour e-scooter checkpoint run from Astoria past Kálvin tér and Great Market Hall to Bálna & Nehru Park!",
+    startPos: { x: 21352, n: 4482 },
+    waypoints: [
+      { name: "Astoria", x: 21593, n: 4226 },
+      { name: "Kálvin tér", x: 21675, n: 3681 },
+      { name: "Fővám tér · Nagyvásárcsarnok", x: 21450, n: 3359 },
+      { name: "Bálna · Nehru part", x: 21578, n: 2981 },
+    ] },
+];
+
 export function totalStars(prefs) {
   const b = (prefs && prefs.missions) || {};
   return Object.entries(b).reduce((a, [id, r]) => a + (id.startsWith("daily-") ? 0 : r.stars || 0), 0);
@@ -134,9 +173,26 @@ export function renderMissions(el, prefs, onPick) {
     }
     html += `</div>`;
   });
+  html += `<h3 id="bkkChallengesHdr">${tt("Budapest BKK & Városi Kihívások", "Budapest BKK & City Challenges")}</h3><div class="ml">`;
+  for (const m of BKK_MISSIONS) {
+    const b = best[m.id];
+    const modeTag = m.type === "stunt"
+      ? (m.vehId === "escooter" ? tt("🛴 E-Roller · Stunt", "🛴 E-Scooter · Stunt") : tt("🚲 MOL Bubi · Stunt", "🚲 MOL Bubi · Stunt"))
+      : (m.mode === "metro" ? `🚇 ${m.ref} · ${m.stopsCount} ${tt("megálló", "stops")}`
+        : m.mode === "bus" ? `🚌 ${m.ref} · ${m.stopsCount} ${tt("megálló", "stops")}`
+        : `🚋 ${m.ref} · ${m.stopsCount} ${tt("megálló", "stops")}`);
+    const sub = m.type === "stunt" ? `${modeTag} · ${m.waypoints.length} ${tt("kapu", "gates")} · ${m.timeLimit} s` : `${modeTag} · ${fmtHM(m.hour)}`;
+    html += `<button class="mc" data-id="${m.id}">
+      <div class="t"><b>${mTitle(m)}</b><span class="st">${starStr(b ? b.stars : 0)}</span></div>
+      <div class="r">${sub}</div>
+      <div class="d">${mText(m)}</div>
+      ${b ? `<div class="b">${tt("legjobb", "best")}: ${b.total}%</div>` : ""}</button>`;
+  }
+  html += `</div>`;
   el.innerHTML = `<div class="card">${html}</div>`;
+  const allM = [...MISSIONS, ...BKK_MISSIONS];
   el.querySelectorAll("button.mc").forEach(b => b.addEventListener("click", () =>
-    onPick(MISSIONS.find(m => m.id === b.dataset.id))));
+    onPick(allM.find(m => m.id === b.dataset.id))));
   el.querySelector("[data-close]").addEventListener("click", () => el.classList.remove("on"));
 }
 

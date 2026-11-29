@@ -73,13 +73,37 @@ export function buildParts(parts, demAt) {
     groundOf.set(r, f.length ? [f[Math.floor(f.length * 0.5)], f[0]] : [NaN, NaN]);
   }
 
+  // Index parts per cluster so floating upper parts whose supporting lower block is missing can be anchored/culled
+  const clParts = new Map();
+  P.forEach((p, i) => {
+    const r = find(i);
+    if (!clParts.has(r)) clParts.set(r, []);
+    clParts.get(r).push(p);
+  });
+
   P.forEach((p, i) => {
     const [g0, gLow] = groundOf.get(find(i));
     if (!isFinite(g0)) return;
+    let mhEff = p.mh;
+    if (p.mh > 0.5) {
+      const sibs = clParts.get(find(i)) || [];
+      let maxSup = 0;
+      for (const q of sibs) {
+        if (q === p || q.mh >= p.mh) continue;
+        if (q.bb[0] < p.bb[2] + 2 && p.bb[0] < q.bb[2] + 2 && q.bb[1] < p.bb[3] + 2 && p.bb[1] < q.bb[3] + 2) {
+          maxSup = Math.max(maxSup, q.h);
+        }
+      }
+      // If a high min_height rooftop/penthouse part has no supporting body near p.mh (e.g. ELTE Lágymányos clipped parts), skip tiny orphan penthouses or ground tall ones
+      if (p.mh > 5.0 && maxSup + 1.2 < p.mh) {
+        if (p.h - p.mh < 4.5) return;
+        mhEff = maxSup;
+      }
+    }
     const pts = p.pts, n = pts.length;
     let ext = 0;
     for (const q of pts) ext = Math.max(ext, Math.hypot(q[0] - p.x, q[1] - p.y));
-    const span = p.h - p.mh;
+    const span = p.h - mhEff;
     const shape = p.rs;
     const pointy = shape === "pyramidal" || shape === "cone";
     const domed = shape === "dome" || shape === "round" || shape === "onion";
@@ -92,12 +116,22 @@ export function buildParts(parts, demAt) {
     rh = Math.min(rh, span);
     // a part standing on the ground reaches down to the lowest ground round
     // the building, so the downhill side does not float
-    const base = p.mh > 0.5 ? g0 + p.mh : Math.max(gLow, g0 - 12), eave = g0 + p.h - rh, top = g0 + p.h;
-    const gDatum = p.mh > 0.5 ? base : g0;
+    const base = mhEff > 0.5 ? g0 + mhEff : Math.max(gLow, g0 - 12), eave = g0 + p.h - rh, top = g0 + p.h;
+    const gDatum = mhEff > 0.5 ? base : g0;
     const hDatum = Math.max(0.25, eave - gDatum);
     const seed = ((i * 2654435761) >>> 0) % 997 / 997;
     const wc = p.wc || WALL_DEF;
     const rc = p.rc || (domed ? DOME_DEF : ROOF_DEF);
+    // Close underside soffit on elevated bridges/overhangs so they never look hollow from below
+    if (mhEff > 0.5 && n >= 3) {
+      let cx0 = 0, cy0 = 0;
+      for (const q of pts) { cx0 += q[0] / n; cy0 += q[1] / n; }
+      for (let k = 0; k < n; k++) {
+        tri(pts[k] ? [pts[k][0], base, pts[k][1]] : [cx0, base, cy0],
+            [cx0, base, cy0],
+            [pts[(k + 1) % n][0], base, pts[(k + 1) % n][1]], rc);
+      }
+    }
     // the façade shader's windows: storeys from the part's own base
     if (eave - base > 0.25)
       for (let k = 0; k < n; k++) {
@@ -105,8 +139,8 @@ export function buildParts(parts, demAt) {
         const dx = b[0] - a[0], dz = b[1] - a[1];
         const wallLen = Math.hypot(dx, dz) || 1;
         const nx = dz / wallLen, nz = dx / wallLen;
-        const ga = p.mh > 0.5 ? gDatum - 2.0 : (isFinite(demAt(a[0], a[1])) ? demAt(a[0], a[1]) : g0);
-        const gb = p.mh > 0.5 ? gDatum - 2.0 : (isFinite(demAt(b[0], b[1])) ? demAt(b[0], b[1]) : g0);
+        const ga = mhEff > 0.5 ? gDatum - 2.0 : (isFinite(demAt(a[0], a[1])) ? demAt(a[0], a[1]) : g0);
+        const gb = mhEff > 0.5 ? gDatum - 2.0 : (isFinite(demAt(b[0], b[1])) ? demAt(b[0], b[1]) : g0);
         const sa = 1.0 + Math.max(0.0, Math.min(40.0, ga - gDatum + 2.0));
         const sb = 1.0 + Math.max(0.0, Math.min(40.0, gb - gDatum + 2.0));
         info = [gDatum, hDatum, 1 + Math.min(0.999, wallLen / 1024.0), -(seed + 0.001)];

@@ -385,7 +385,19 @@ export class Grass {
     }
     gl.uniform1i(this.maskProg.u.uMode, 1);
     gl.colorMask(true, false, false, false);
-    for (const m of blocked) if (m && m.count) { gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.count); }
+    for (const m of blocked) {
+      if (!m) continue;
+      if (m.cells) {
+        gl.bindVertexArray(m.vao);
+        for (const c of m.cells) {
+          if (Math.abs(c.cx - m.kx) > m.rad || Math.abs(c.cy - m.kz) > m.rad) continue;
+          gl.drawArrays(gl.TRIANGLES, c.start, c.count);
+        }
+      } else if (m.count) {
+        gl.bindVertexArray(m.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, m.count);
+      }
+    }
     gl.colorMask(true, true, true, true);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
@@ -396,7 +408,7 @@ export class Grass {
   /** Draw. t: the terrain's textures and sizes; u: frame uniforms. */
   draw(vp, eye, R, t, u) {
     const gl = this.gl, p = this.prog, U = p.u;
-    const spacing = 0.55, side = Math.ceil(2 * R / spacing) + 2;
+    const spacing = 0.68, side = Math.ceil(2 * R / spacing) + 2;
     gl.useProgram(p.p);
     gl.uniformMatrix4fv(U.uVP, false, vp);
     gl.uniform3fv(U.uEye, eye);

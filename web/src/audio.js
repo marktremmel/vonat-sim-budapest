@@ -25,10 +25,9 @@ export class Sound {
     }
   }
 
-  /** A recorded loop (data/audio/amb/: outdoor ambience, the car's cabin, the
-   *  menu's music) held at a volume; 0 fades it out. Loaded on first use.
-   *  Called every frame or so with what the scene wants. */
-  setLoop(name, url, vol) {
+  /** A recorded loop (data/audio/amb/ or audio/sfx/: outdoors, car cabin, metro motor,
+   *  car engine) held at a volume and optional playbackRate; 0 fades out cleanly. */
+  setLoop(name, url, vol, rate = 1.0) {
     this.loops = this.loops || {};
     const L = this.loops[name]; this.loading = this.loading || {};
     if (!this.on || !this.ctx || !this.nodes.master) return;
@@ -43,17 +42,42 @@ export class Sound {
       src.connect(gain).connect(this.nodes.master); src.start();
       this.loops[name] = { src, gain };
     }
-    this.loops[name].gain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.9);
+    const cur = this.loops[name];
+    cur.gain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.25);
+    if (rate > 0.1 && cur.src.playbackRate) {
+      cur.src.playbackRate.setTargetAtTime(Math.max(0.4, Math.min(2.2, rate)), this.ctx.currentTime, 0.18);
+    }
   }
   stopLoops() {
     for (const k of Object.keys(this.loops || {})) { try { this.loops[k].src.stop(); } catch (e) {} }
     this.loops = {};
   }
 
-  playSample(name, vol = 1.0) {
+  /** Lazy-loaded one-shot SFX with cooldown guard so rapid impacts stay crisp. */
+  playSfx(name, url, vol = 0.75, rate = 1.0, minGapMs = 90) {
+    if (!this.on || !this.ctx || !this.nodes.master) return;
+    const now = performance.now();
+    this._sfxCooldown = this._sfxCooldown || {};
+    if (this._sfxCooldown[name] && now - this._sfxCooldown[name] < minGapMs) return;
+    this._sfxCooldown[name] = now;
+    if (!this.samples[name]) {
+      this.loading = this.loading || {};
+      if (!this.loading[name]) {
+        this.loading[name] = true;
+        this.loadSample(name, url).then(() => {
+          if (this.samples[name]) this.playSample(name, vol, rate);
+        });
+      }
+      return;
+    }
+    this.playSample(name, vol, rate);
+  }
+
+  playSample(name, vol = 1.0, rate = 1.0) {
     if (!this.on || !this.samples[name] || !this.ctx || !this.nodes.master) return;
     const src = this.ctx.createBufferSource();
     src.buffer = this.samples[name];
+    if (rate !== 1.0 && src.playbackRate) src.playbackRate.value = Math.max(0.4, Math.min(2.2, rate));
     const gain = this.ctx.createGain();
     gain.gain.value = vol;
     src.connect(gain).connect(this.nodes.master);

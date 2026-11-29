@@ -16,6 +16,7 @@ export function installInput(ctx) {
   // toCab, the same as the Fülke button). Each mode used to clear only
   // itself, so after the hero you were on the train with no cab.
   const backToCab = () => {
+    state.bkkRun = null; state.stuntRun = null;
     if (window.__toCab) { window.__toCab(); return; }
     if (state.person) state.person.active = false;
     if (state.car) state.car.active = false;
@@ -350,7 +351,7 @@ export function installInput(ctx) {
         state.tram.brake = 1.0;
         e.preventDefault(); return;
       }
-      if (e.code === "KeyE" || e.code === "KeyD") {
+      if (e.code === "KeyE" || e.code === "KeyD" || e.code === "KeyO") {
         if ((state.tram.v || 0) < 0.4) {
           state.tram.doors = !state.tram.doors;
           if (state.tram.doors) { state.tram.throttle = 0; state.tram.brake = 1.0; }
@@ -900,9 +901,38 @@ export function installInput(ctx) {
       v.zoom = Math.max(1, Math.min(14, v.zoom * (e.deltaY < 0 ? 1.18 : 1 / 1.18)));
       return;
     }
-    // zoom the view itself, which is what a wheel is for
+    // zoom the view itself, or enter/exit FPV of the current vehicle only when scrolling past max zoom
     const k = Math.exp(-e.deltaY * 0.0016);
-    state.zoom = Math.max(0.35, Math.min(6.0, state.zoom * k));
+    const nextZ = state.zoom * k;
+    if (e.deltaY < 0 && state.zoom >= 5.5 && nextZ >= 5.8) {
+      if (state.tram && state.tram.out) {
+        state.tram.out = false; state.yaw = 0; state.pitch = -0.04; state.zoom = 1.0; return;
+      }
+      if (state.car && state.car.active && !state.car.cockpit) {
+        state.car.cockpit = true; state.yaw = 0; state.pitch = -0.02; state.zoom = 1.0; return;
+      }
+      if (state.plane && state.plane.active && !state.plane.cockpit) {
+        state.plane.cockpit = true; state.yaw = 0; state.pitch = 0; state.zoom = 1.0; return;
+      }
+      if (state.person && state.person.active && !state.person.firstPerson) {
+        state.person.firstPerson = true; state.zoom = 1.0; return;
+      }
+    }
+    if (e.deltaY > 0 && nextZ <= 0.50) {
+      if (state.tram && !state.tram.out) {
+        state.tram.out = true; state.yaw = 0.35; state.pitch = -0.10; state.zoom = 1.5; return;
+      }
+      if (state.car && state.car.active && state.car.cockpit) {
+        state.car.cockpit = false; state.yaw = 0; state.pitch = -0.10; state.zoom = 1.5; return;
+      }
+      if (state.plane && state.plane.active && state.plane.cockpit) {
+        state.plane.cockpit = false; state.yaw = 0; state.pitch = 0; state.zoom = 1.5; return;
+      }
+      if (state.person && state.person.active && state.person.firstPerson) {
+        state.person.firstPerson = false; state.zoom = 1.5; return;
+      }
+    }
+    state.zoom = Math.max(0.35, Math.min(6.0, nextZ));
   }, { passive: false });
   cv.addEventListener("pointermove", e => {
     if (mapDrag) {

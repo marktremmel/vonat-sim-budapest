@@ -126,3 +126,280 @@ export class RunScore {
              km: this.manualM / 1000, whtkm: this.whtkm };
   }
 }
+
+const BKK_W = { stop: 0.30, dwell: 0.25, time: 0.20, comfort: 0.15, safety: 0.10 };
+export const BKK_CATS = [
+  ["stop", tt("Megállás", "Stop align")],
+  ["dwell", tt("Ajtók & csere", "Doors & dwell")],
+  ["time", tt("Menetrend", "Timetable")],
+  ["comfort", tt("Komfort", "Comfort")],
+  ["safety", tt("Biztonság", "Door safety")],
+];
+
+export const BKK_DWELL_TARGET = 4.0;
+
+/** Scored BKK tram / bus / metro timetable shift. */
+export class BkkRunScore {
+  constructor(mission, stops, startSimSec = 0) {
+    this.mission = mission;
+    this.startSec = startSimSec;
+    this.elapsed = 0;
+    this.idx = 0;
+    this.finished = false;
+    this.comfortPenalty = 0;
+    this.safetyPenalty = 0;
+    const cruise = mission.mode === "metro" ? 13.0 : mission.mode === "bus" ? 9.0 : 8.5;
+    let curSec = 0;
+    let prevS = stops.length ? Math.max(0, stops[0].s - 120) : 0;
+    this.stops = stops.map((st) => {
+      const dist = Math.max(40, st.s - prevS);
+      curSec += dist / cruise + 14;
+      prevS = st.s;
+      return {
+        s: st.s,
+        name: st.name,
+        schedSec: curSec,
+        done: false,
+        missed: false,
+        chimePlayed: false,
+        alignErr: null,
+        dwellSec: 0,
+        lateSec: 0,
+        doneNotified: false,
+      };
+    });
+  }
+
+  currentStop() {
+    return this.idx < this.stops.length ? this.stops[this.idx] : null;
+  }
+
+  /** Step one frame of a BKK shift. Returns event or null. */
+  recordStep(dt, { s, v, prevV = v, doors = false, throttle = 0 }) {
+    if (this.finished || dt <= 0) return null;
+    this.elapsed += dt;
+    const cur = this.currentStop();
+    if (!cur) {
+      this.finished = true;
+      return { type: "finished" };
+    }
+
+    // Ride comfort: sudden deceleration spikes (> 2.3 m/s^2)
+    const decel = (prevV - v) / dt;
+    if (decel > 2.3 && v > 1.2) this.comfortPenalty += dt * (decel - 2.0) * 6;
+
+    // Door safety: applying traction with doors open
+    if (doors && throttle > 0.08) this.safetyPenalty += dt * 18;
+
+    const err = s - cur.s;
+    const inZone = Math.abs(err) <= 22;
+
+    // Missed stop: rolled past > 30 m beyond target stop without finishing dwell
+    if (err > 30 && !cur.done) {
+      cur.missed = true;
+      cur.alignErr = Math.abs(err);
+      this.safetyPenalty += 12;
+      const missedStop = cur;
+      this.idx++;
+      if (this.idx >= this.stops.length) {
+        this.finished = true;
+        return { type: "finished", missedLast: missedStop };
+      }
+      return { type: "missed", stop: missedStop };
+    }
+
+    // Stopped inside platform / stop zone with doors open -> passenger dwell
+    if (inZone && v < 0.35 && doors) {
+      if (cur.alignErr == null || Math.abs(err) < cur.alignErr) {
+        cur.alignErr = Math.abs(err);
+      }
+      cur.dwellSec += dt;
+      if (cur.dwellSec >= BKK_DWELL_TARGET && !cur.done) {
+        cur.done = true;
+        cur.lateSec = Math.max(0, this.elapsed - cur.schedSec);
+        if (!cur.doneNotified) {
+          cur.doneNotified = true;
+          return { type: "dwell_done", stop: cur, alignErr: cur.alignErr };
+        }
+      }
+    }
+
+    // Closing doors after finishing dwell advances to the next stop (or ends final stop)
+    if (cur.done && !doors) {
+      this.idx++;
+      if (this.idx >= this.stops.length) {
+        this.finished = true;
+        return { type: "finished" };
+      }
+      return { type: "departed", stop: cur };
+    }
+
+    return null;
+  }
+
+  result() {
+    const doneStops = this.stops.filter(x => x.done);
+    const missedStops = this.stops.filter(x => x.missed);
+    const evaluated = this.stops.filter(x => x.done || x.missed);
+    const nTot = Math.max(1, this.stops.length);
+
+    const stopScore = evaluated.length
+      ? evaluated.reduce((acc, st) => {
+          if (st.missed) return acc;
+          const e = st.alignErr == null ? 22 : st.alignErr;
+          return acc + clamp100(100 - Math.max(0, e - 4) / 18 * 100);
+        }, 0) / nTot
+      : 100;
+
+    const dwellScore = clamp100(
+      (this.stops.reduce((acc, st) => acc + Math.min(1, st.dwellSec / BKK_DWELL_TARGET), 0) / nTot) * 100
+    );
+
+    const timeScore = evaluated.length
+      ? evaluated.reduce((acc, st) => {
+          if (st.missed) return acc + 25;
+          return acc + clamp100(100 - Math.max(0, st.lateSec - 12) / 60 * 100);
+        }, 0) / nTot
+      : 100;
+
+    const comfort = clamp100(100 - this.comfortPenalty);
+    const safety = clamp100(100 - this.safetyPenalty - missedStops.length * 10);
+
+    const cats = { stop: stopScore, dwell: dwellScore, time: timeScore, comfort, safety };
+    const total = Math.round(
+      cats.stop * BKK_W.stop + cats.dwell * BKK_W.dwell + cats.time * BKK_W.time +
+      cats.comfort * BKK_W.comfort + cats.safety * BKK_W.safety
+    );
+    const stopsDone = doneStops.length;
+    const stopsMissed = missedStops.length;
+    const why = stopsMissed
+      ? tt(`${stopsMissed} kihagyott megálló.`, `${stopsMissed} missed stop(s).`)
+      : tt(`${stopsDone}/${this.stops.length} megálló teljesítve.`, `${stopsDone}/${this.stops.length} stops completed.`);
+    return {
+      cats,
+      total,
+      stars: starsFor(total),
+      assisted: false,
+      why,
+      stopsDone,
+      stopsMissed,
+      stopsTotal: this.stops.length,
+    };
+  }
+}
+
+const STUNT_W = { gates: 0.45, speed: 0.25, stunts: 0.20, clean: 0.10 };
+export const STUNT_CATS = [
+  ["gates", tt("Kapuk", "Checkpoints")],
+  ["speed", tt("Időbónusz", "Speed & time")],
+  ["stunts", tt("Ugratás", "Jump stunts")],
+  ["clean", tt("Tiszta menet", "Clean ride")],
+];
+
+/** Scored MOL Bubi / E-Scooter Hero Zone checkpoint & jump stunt run. */
+export class StuntRunScore {
+  constructor(mission, waypoints) {
+    this.mission = mission;
+    this.waypoints = waypoints;
+    this.idx = 0;
+    this.timeLimit = mission.timeLimit || 150;
+    this.timeLeft = this.timeLimit;
+    this.elapsed = 0;
+    this.jumps = 0;
+    this.airTime = 0;
+    this.stuntPts = 0;
+    this.wipeouts = 0;
+    this.prevAirY = 0;
+    this.prevBail = false;
+    this.curJumpAir = 0;
+    this.finished = false;
+    this.timedOut = false;
+  }
+
+  currentWaypoint() {
+    return this.idx < this.waypoints.length ? this.waypoints[this.idx] : null;
+  }
+
+  /** Step one frame of a Bubi / E-Scooter checkpoint run. */
+  recordStep(dt, car) {
+    if (this.finished || dt <= 0) return null;
+    this.elapsed += dt;
+    this.timeLeft = Math.max(0, this.timeLeft - dt);
+
+    const airY = car.airY || 0;
+    const bailed = !!car.bail;
+    let jumpEv = null;
+
+    if (airY > 0.05 && !bailed) {
+      this.airTime += dt;
+      this.curJumpAir += dt;
+    }
+    if (this.prevAirY > 0.22 && airY <= 0.03 && !bailed) {
+      const air = Math.max(0.2, this.curJumpAir);
+      const pts = Math.round(120 + Math.min(280, air * 320));
+      this.jumps++;
+      this.stuntPts += pts;
+      jumpEv = { type: "jump", pts, air };
+      this.curJumpAir = 0;
+    }
+    if (airY <= 0.03) this.curJumpAir = 0;
+    this.prevAirY = airY;
+
+    if (bailed && !this.prevBail) {
+      this.wipeouts++;
+    }
+    this.prevBail = bailed;
+
+    const wp = this.currentWaypoint();
+    if (wp && Math.hypot(car.x - wp.x, car.n - wp.n) <= 13.0) {
+      const hitIdx = this.idx + 1;
+      const total = this.waypoints.length;
+      this.idx++;
+      if (this.idx >= total) {
+        this.finished = true;
+        return { type: "finished", wp, idx: hitIdx, total };
+      }
+      this.timeLeft = Math.min(this.timeLimit + 30, this.timeLeft + 5);
+      return { type: "gate", wp, idx: hitIdx, total };
+    }
+
+    if (this.timeLeft <= 0) {
+      this.finished = true;
+      this.timedOut = true;
+      return { type: "timeout" };
+    }
+
+    return jumpEv;
+  }
+
+  result() {
+    const gatesTotal = Math.max(1, this.waypoints.length);
+    const gatesHit = this.idx;
+    const gates = clamp100((gatesHit / gatesTotal) * 100);
+    const speed = this.timedOut ? 0 : clamp100(40 + (this.timeLeft / Math.max(1, this.timeLimit)) * 60);
+    const stunts = clamp100(Math.min(100, this.jumps * 22 + this.airTime * 35));
+    const clean = clamp100(100 - this.wipeouts * 25);
+
+    const cats = { gates, speed, stunts, clean };
+    const total = Math.round(
+      cats.gates * STUNT_W.gates + cats.speed * STUNT_W.speed +
+      cats.stunts * STUNT_W.stunts + cats.clean * STUNT_W.clean
+    );
+    const why = this.timedOut
+      ? tt(`Lejárt az idő (${gatesHit}/${gatesTotal} kapu).`, `Time expired (${gatesHit}/${gatesTotal} gates).`)
+      : tt(`${gatesHit}/${gatesTotal} kapu · ${this.jumps} ugratás (+${this.stuntPts} pt).`, `${gatesHit}/${gatesTotal} gates · ${this.jumps} jumps (+${this.stuntPts} pts).`);
+    return {
+      cats,
+      total,
+      stars: starsFor(total),
+      assisted: false,
+      why,
+      gatesHit,
+      gatesTotal,
+      jumps: this.jumps,
+      stuntPts: this.stuntPts,
+      wipeouts: this.wipeouts,
+      elapsed: this.elapsed,
+    };
+  }
+}

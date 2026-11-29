@@ -37,6 +37,7 @@ export class CityTiles {
       return { ...t, x0, y0, cx: x0 + index.dlon * mlon * 0.5, cy: y0 + index.dlat * mlat * 0.5 };
     });
     this.R = 3200;                 // load within this of the camera
+    this.maxLoaded = 52;           // LRU GPU tile budget cap
   }
   toLine(t, x, y) { return [t.x0 + x * this.kx, t.y0 + y * this.ky]; }
 
@@ -72,6 +73,19 @@ export class CityTiles {
       if (Math.hypot(L.cx - x, L.cy - y) > this.R + 1200) {
         this.free(L.meshes);
         this.loaded.delete(f);
+      }
+    }
+    // Enforce VRAM cap by evicting farthest non-adjacent tiles first
+    if (this.loaded.size > this.maxLoaded) {
+      const evict = [];
+      for (const [f, L] of this.loaded) {
+        const d = Math.hypot(L.cx - x, L.cy - y);
+        if (d > 1100) evict.push([d, f, L]);
+      }
+      evict.sort((a, b) => b[0] - a[0]);
+      for (let i = 0; i < evict.length && this.loaded.size > this.maxLoaded; i++) {
+        this.free(evict[i][2].meshes);
+        this.loaded.delete(evict[i][1]);
       }
     }
   }

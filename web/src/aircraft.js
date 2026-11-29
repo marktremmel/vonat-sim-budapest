@@ -241,7 +241,7 @@ const WHITE = [0.90, 0.91, 0.92], RED = [0.72, 0.12, 0.10], BLUE = [0.10, 0.28, 
 const AIR_BUF = { V: new FBuf(1 << 13), C: new FBuf(1 << 13), N: new FBuf(1 << 13) };
 const COCKPIT_BUF = { V: new FBuf(4096), C: new FBuf(4096), U: new FBuf(4096) };
 
-export function buildAircraft(air, plane, car = null, knockedProps = null) {
+export function buildAircraft(air, plane, car = null, knockedProps = null, skipCarChassis = false) {
   AIR_BUF.V.reset(); AIR_BUF.C.reset(); AIR_BUF.N.reset();
   const V = AIR_BUF.V, C = AIR_BUF.C, N = AIR_BUF.N;
   const push = (p, col) => { V.push(p[0], p[1], p[2]); C.push(col[0], col[1], col[2]); };
@@ -341,7 +341,7 @@ export function buildAircraft(air, plane, car = null, knockedProps = null) {
     box(P, -0.45, 0.45, -0.45, 0.45, -7.4, -6.5, DARKG);
     if (burn) quad(P(-0.32, -0.32, -7.41), P(0.32, -0.32, -7.41), P(0.32, 0.32, -7.41), P(-0.32, 0.32, -7.41), [1.9, 1.1, 0.5]);
   };
-  if (car && !car.cockpit) carGeometry(car, quad);
+  if (car && !car.cockpit) carGeometry(car, quad, skipCarChassis);
   if (knockedProps && knockedProps.length) {
     for (const kp of knockedProps) {
       const cy = Math.cos(kp.yaw || 0), sy = Math.sin(kp.yaw || 0);

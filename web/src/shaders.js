@@ -64,28 +64,53 @@ vec2 deckFlowW(vec4 deck, vec4 wind){
 
 export const SHADOW_SAMPLE_GLSL = `
 uniform sampler2D uShadowMap;
+uniform sampler2D uShadowMapFar;
 uniform mat4 uLightVP;
+uniform mat4 uLightVPFar;
 uniform float uShadowAmt;
 uniform float uShadowInvRes;
+uniform float uShadowFarAmt;
+uniform float uShadowFarInvRes;
 float sunShadow(vec3 wpos, vec3 n, vec3 sunDir) {
   if (uShadowAmt <= 0.01 || sunDir.y <= 0.04) return 1.0;
   float ndl = clamp(dot(n, sunDir), 0.0, 1.0);
-  float nBias = mix(0.65, 0.20, ndl);
+  float nBias = mix(0.55, 0.16, ndl);
   vec4 lp = uLightVP * vec4(wpos + n * nBias, 1.0);
   vec3 sc = lp.xyz / lp.w * 0.5 + 0.5;
   float edge = max(abs(sc.x - 0.5), abs(sc.y - 0.5)) * 2.0;
-  float fade = 1.0 - smoothstep(0.80, 0.98, edge);
-  if (fade <= 0.01 || sc.z <= 0.0 || sc.z >= 1.0) return 1.0;
-  float bias = mix(0.0024, 0.0008, ndl);
-  float occ = 0.0;
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      float d = texture(uShadowMap, sc.xy + vec2(float(x), float(y)) * uShadowInvRes).r;
-      occ += step(sc.z - bias, d);
+  float fade0 = (sc.z > 0.0 && sc.z < 1.0) ? (1.0 - smoothstep(0.74, 0.96, edge)) : 0.0;
+  float occ0 = 1.0;
+  if (fade0 > 0.01) {
+    float bias = mix(0.0020, 0.0007, ndl);
+    occ0 = 0.0;
+    for (int x = -1; x <= 1; x++) {
+      for (int y = -1; y <= 1; y++) {
+        float d = texture(uShadowMap, sc.xy + vec2(float(x), float(y)) * uShadowInvRes).r;
+        occ0 += step(sc.z - bias, d);
+      }
+    }
+    occ0 /= 9.0;
+  }
+  float shFar = 1.0;
+  if (fade0 < 0.99 && uShadowFarAmt > 0.01) {
+    float nBiasF = mix(1.30, 0.45, ndl);
+    vec4 lpF = uLightVPFar * vec4(wpos + n * nBiasF, 1.0);
+    vec3 scF = lpF.xyz / lpF.w * 0.5 + 0.5;
+    float edgeF = max(abs(scF.x - 0.5), abs(scF.y - 0.5)) * 2.0;
+    float fade1 = (scF.z > 0.0 && scF.z < 1.0) ? (1.0 - smoothstep(0.78, 0.98, edgeF)) : 0.0;
+    if (fade1 > 0.01) {
+      float biasF = mix(0.0022, 0.0008, ndl);
+      float occ1 = step(scF.z - biasF, texture(uShadowMapFar, scF.xy).r);
+      occ1 += step(scF.z - biasF, texture(uShadowMapFar, scF.xy + vec2(uShadowFarInvRes, 0.0)).r);
+      occ1 += step(scF.z - biasF, texture(uShadowMapFar, scF.xy - vec2(uShadowFarInvRes, 0.0)).r);
+      occ1 += step(scF.z - biasF, texture(uShadowMapFar, scF.xy + vec2(0.0, uShadowFarInvRes)).r);
+      occ1 += step(scF.z - biasF, texture(uShadowMapFar, scF.xy - vec2(0.0, uShadowFarInvRes)).r);
+      occ1 *= 0.2;
+      shFar = mix(1.0, occ1, fade1 * uShadowFarAmt);
     }
   }
-  occ /= 9.0;
-  return mix(1.0, mix(1.0, occ, uShadowAmt), fade);
+  float sh = mix(shFar, occ0, fade0);
+  return mix(1.0, sh, uShadowAmt);
 }
 `;
 
@@ -337,11 +362,12 @@ uniform sampler2D uFacTex;
 // (KIT_G: ground floor, storey, bay in metres).
 uniform sampler2D uKitTex, uKitMask;
 uniform vec2 uKitSize;
-uniform ivec2 uKitFam[15];
-const vec3 KIT_G[15] = vec3[15](vec3(4.4, 3.6, 2.9), vec3(3.8, 3.2, 3.0), vec3(3.0, 2.9, 2.8), vec3(0.0),
+uniform ivec2 uKitFam[18];
+const vec3 KIT_G[18] = vec3[18](vec3(4.4, 3.6, 2.9), vec3(3.8, 3.2, 3.0), vec3(3.0, 2.9, 2.8), vec3(0.0),
                                 vec3(3.4, 3.2, 3.0), vec3(0.0), vec3(3.8, 3.6, 3.2), vec3(3.0, 2.9, 2.8),
                                 vec3(4.6, 4.2, 3.4), vec3(3.4, 3.0, 3.0), vec3(3.6, 3.1, 3.2), vec3(3.2, 2.9, 3.0),
-                                vec3(4.2, 4.4, 4.0), vec3(3.0, 2.85, 3.2), vec3(4.2, 3.8, 3.4));
+                                vec3(4.2, 4.4, 4.0), vec3(3.0, 2.85, 3.2), vec3(4.2, 3.8, 3.4),
+                                vec3(4.4, 3.6, 3.4), vec3(4.5, 3.8, 3.1), vec3(4.0, 3.2, 3.2));
 // Relief: the mask's blue channel (bake_facade_kit.py relief()) is the
 // wall's depth, 0.5 the wall's plane, 0 0.4 m back (glass and gates sit
 // lower), above 0.5 standing out (mouldings). Before calling facade() the
@@ -726,22 +752,36 @@ vec3 facade(inout vec3 base, float u, float wallLen, float relH, float H, float 
   int fam = -1;
   float kitR = fract(seed * 2.917);
   if (kind == 13 && uKitFam[14].y > 0) fam = 14;
+  else if ((kind == 5 || kind == 6) && uKitFam[15].y > 0) fam = 15;
   else if (fb >= 1 && fb <= 14 && uKitFam[fb - 1].y > 0) fam = fb - 1;
-  else if (fb == 15) fam = -1;
-  else if (kind == 3 && kitR < 0.85 && uKitFam[13].y > 0) fam = 13;
+  else if (fb == 15) {
+    float fr = fract(seed * 6.37);
+    if (H >= 15.0 && fr < 0.68 && uKitFam[15].y > 0) fam = 15;
+    else if (H >= 9.0 && fr < 0.58 && uKitFam[17].y > 0) fam = 17;
+    else if (H >= 9.0 && fr < 0.80 && uKitFam[16].y > 0) fam = 16;
+    else fam = -1;
+  } else if (kind == 3 && kitR < 0.85 && uKitFam[13].y > 0) fam = 13;
   else if (kind == 4 && kitR < 0.80 && uKitFam[12].y > 0) fam = 12;
   else if (kind == 9 && kitR < 0.72 && uKitFam[8].y > 0) fam = 8;
   else if (kind == 2 && H >= 7.0) {
     if (kitR < 0.12 && uKitFam[1].y > 0) fam = 1;
     else if (kitR < 0.75 && uKitFam[0].y > 0) fam = 0;
-  } else if (kind == 10 && kitR < 0.85) {
-    if (kitR < 0.30 && uKitFam[11].y > 0) fam = 11;
+  } else if (kind == 10 && kitR < 0.88) {
+    if (H >= 15.0 && fract(seed * 8.17) < 0.55 && uKitFam[15].y > 0) fam = 15;
+    else if (kitR < 0.30 && uKitFam[11].y > 0) fam = 11;
     else if (kitR < 0.55 && uKitFam[10].y > 0) fam = 10;
     else if (kitR < 0.72 && uKitFam[9].y > 0) fam = 9;
+    else if (uKitFam[17].y > 0) fam = 17;
     else if (uKitFam[1].y > 0) fam = 1;
   } else if (kitR < 0.75) {
     if (kind == 1 && H >= 5.6 && uKitFam[2].y > 0) fam = 2;
     else if (kind == 1 && H < 5.6 && uKitFam[3].y > 0) fam = 3;
+  }
+  if (fam == 0 && fract(seed * 7.31) < 0.36 && uKitFam[16].y > 0) fam = 16;
+  if ((fam == 1 || fam == 10 || fam == 11) && H >= 10.0 && fract(seed * 5.83) < 0.45 && uKitFam[17].y > 0) fam = 17;
+  if ((fam == 15 || fam == 17) && !own) {
+    vec3 MODC[4] = vec3[4](vec3(0.92,0.93,0.95), vec3(0.88,0.89,0.90), vec3(0.94,0.92,0.88), vec3(0.82,0.86,0.90));
+    base = MODC[int(fract(seed * 9.13) * 4.0)];
   }
   if (kind == 1 && H < 5.6 && !own) {
     // a village house (Verőce, Göd, MÁV-telep): white or pale plaster
@@ -3578,9 +3618,10 @@ void main(){
   // snow settles on a roof and runs off a wall; a wet wall just goes darker
   if (roof) col = mix(col, vec3(0.84,0.87,0.92), clamp(uSnow * 1.1, 0.0, 1.0));
   col *= mix(1.0, roof ? 0.78 : 0.88, uWet);
-  // Ground contact ambient occlusion at building base: dual-tier plinth mortar line + soft rise
+  // Ground contact & under-eave ambient occlusion on building walls
   if (!roof) col *= mix(0.46, 1.0, smoothstep(0.0, 0.22, max(0.0, hAboveGround)))
-                  * mix(0.74, 1.0, smoothstep(0.0, 1.4, max(0.0, hAboveGround)));
+                  * mix(0.74, 1.0, smoothstep(0.0, 1.4, max(0.0, hAboveGround)))
+                  * mix(0.85, 1.0, smoothstep(0.705, 0.56, vUp));
   float lam = max(dot(n, uSunDir), 0.0) * vCloud * sunShadow(vWorld, n, uSunDir);
   float upFrac = clamp(n.y, 0.0, 1.0);
   vec3 warmHoriz = uFogCol * vec3(1.06, 1.01, 0.92);
@@ -3815,12 +3856,12 @@ float bayer(vec2 p){
 }
 void main(){
   vec3 base = texture(uTex, vUv).rgb;
-  // Soften vehicle textures: lift harsh baked black grime, clamp minimum darks, brighten into regional pastel palette
-  base = max(base, vec3(0.065));
-  base = pow(base, vec3(0.80)) * 1.16 + vec3(0.045);
+  // Soften vehicle textures: keep grounded rich tones without over-brightening
+  base = max(base, vec3(0.035));
+  base = pow(base, vec3(0.90)) * 1.04 + vec3(0.015);
   base *= mix(1.0, 0.86, uWet);
   // Ground contact ambient occlusion
-  float ao = mix(0.68, 1.0, smoothstep(0.01, 0.38, vLocalY));
+  float ao = mix(0.60, 1.0, smoothstep(0.01, 0.48, vLocalY));
   vec3 n = normalize(vN);
   float sh = sunShadow(vWorld, n, uSunDir);
   float lam = (max(dot(n, uSunDir), 0.0) * 0.80 + 0.20) * vCloud * mix(0.28, 1.0, sh);
@@ -3829,9 +3870,9 @@ void main(){
   float fresnel = pow(1.0 - max(dot(n, Vdir), 0.0), 2.8);
   float upFacing = clamp(n.y * 0.6 + 0.4, 0.0, 1.0);
   vec3 skyFill = uSkyCol * (0.55 + uLift * 0.38) * upFacing;
-  // Harmonized atmospheric lighting term across all shaders with enhanced sky ambient reflection
+  // Harmonized atmospheric lighting term across all shaders with subtle sky ambient reflection
   vec3 col = base * (uSunCol * lam * 0.88 + skyFill * ao + (0.065 + uLift * 0.085) * ao);
-  col += uSkyCol * (fresnel * 0.28 + upFacing * 0.08) * ao;
+  col += uSkyCol * (fresnel * 0.15 + upFacing * 0.05) * ao;
   col += streetLight(vWorld, base, n);
   float fg = 1.0 - exp(-vDist * uFogDensity);
   col = mix(col, uFogCol, clamp(fg, 0.0, 1.0));

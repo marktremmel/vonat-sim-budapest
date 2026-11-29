@@ -52,7 +52,8 @@ from PIL import Image, ImageFilter
 FAMILIES = (("tenement", "stack"), ("interwar", "stack"), ("cube", "two"), ("village", "strips"),
             ("villa", "two"), ("mav", "strips"), ("oldtown", "two"), ("garden", "two"),
             ("civic", "stack"), ("szocreal", "stack"), ("lakopark", "stack"), ("teglablokk", "stack"),
-            ("hall", "stack"), ("panel", "stack"), ("mav_station", "two"))
+            ("hall", "stack"), ("panel", "stack"), ("mav_station", "two"),
+            ("glass_office", "stack"), ("szecesszio", "stack"), ("modern_res", "stack"))
 ART = os.path.join("art", "facade_kit")
 CW, CH, BAYS = 64, 80, 4          # cell size and bays per block
 BW, BH = CW * BAYS, CH * 3        # block size

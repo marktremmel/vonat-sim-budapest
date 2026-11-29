@@ -166,40 +166,54 @@ void main() {
   fc = vec4(0.0);
 }`;
 
-const SHD_RAD  = [0, 220, 285];
-const SHD_SIZE = [0, 1024, 2048];
+const SHD_RAD      = [0, 185, 165];
+const SHD_SIZE     = [0, 1024, 2048];
+const SHD_FAR_RAD  = [0, 560, 680];
+const SHD_FAR_SIZE = [0, 1024, 1024];
 
 export class ShadowMap {
   constructor(gl) {
     this.gl = gl;
     this.tier = 0;
     this.size = 0;
-    this.radius = 285;
+    this.farSize = 0;
+    this.radius = 165;
+    this.farRadius = 680;
     this.active = false;
+    this.farActive = false;
+    this.farNeedsRender = false;
     this.broken = false;
     this.lightVP = new Float32Array(16);
+    this.lightVPFar = new Float32Array(16);
+    this._farPos = [1e9, 1e9, 1e9];
+    this._farSun = [0, 0, 0];
+    this._farTier = -1;
+    this._farAge = 99;
     this.tex = null;
+    this.texFar = null;
     this.fbo = gl.createFramebuffer();
+    this.fboFar = gl.createFramebuffer();
     this.pTrk = compile(gl, SHD_TRK_VS, SHD_NULL_FS);
     this.pBld = compile(gl, SHD_BLD_VS, SHD_NULL_FS);
     this.pMdl = compile(gl, SHD_MDL_VS, SHD_NULL_FS);
     this.pFol = compile(gl, SHD_FOL_VS, SHD_FOL_FS);
   }
 
-  _ensureSize(size) {
-    if (this.size === size && this.tex) return;
+  _ensureDepthTarget(fbo, texKey, sizeKey, size) {
+    if (this[sizeKey] === size && this[texKey]) return true;
     const gl = this.gl;
-    if (this.tex) gl.deleteTexture(this.tex);
-    this.size = size;
-    this.tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    if (this[texKey]) gl.deleteTexture(this[texKey]);
+    this[sizeKey] = size;
+    const tex = gl.createTexture();
+    this[texKey] = tex;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
     gl.drawBuffers([gl.NONE]);
     gl.readBuffer(gl.NONE);
     const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
@@ -207,21 +221,54 @@ export class ShadowMap {
     gl.bindTexture(gl.TEXTURE_2D, null);
     if (st !== gl.FRAMEBUFFER_COMPLETE) {
       console.warn("ShadowMap FBO incomplete:", st);
-      gl.deleteTexture(this.tex); this.tex = null;
-      this.size = 0; this.active = false; this.broken = true;
+      gl.deleteTexture(tex); this[texKey] = null;
+      this[sizeKey] = 0;
+      return false;
     }
+    return true;
   }
 
-  /** Build texel-snapped directional orthographic lightVP ahead of camera */
-  update(camEye, fwd, sunDir, tier = 2) {
-    if (this.broken) { this.active = false; return false; }
+  _buildLightVP(m, camEye, fwd, L, right, up, R, size, fwdBias, zHalf) {
+    const fLen = Math.hypot(fwd[0], fwd[2]) || 1;
+    const fx = fwd[0] / fLen, fz = fwd[2] / fLen;
+    const cx0 = camEye[0] + fx * (R * fwdBias);
+    const cy0 = camEye[1];
+    const cz0 = camEye[2] + fz * (R * fwdBias);
+
+    const texel = (2 * R) / size;
+    const px = Math.round(dot([cx0, cy0, cz0], right) / texel) * texel;
+    const py = Math.round(dot([cx0, cy0, cz0], up) / texel) * texel;
+    const pz = dot([cx0, cy0, cz0], L);
+
+    const s = 1 / R;
+    const sz = -1 / zHalf;
+    m[0] = right[0] * s;  m[4] = right[1] * s;  m[8]  = right[2] * s;  m[12] = -px * s;
+    m[1] = up[0] * s;     m[5] = up[1] * s;     m[9]  = up[2] * s;     m[13] = -py * s;
+    m[2] = L[0] * sz;     m[6] = L[1] * sz;     m[10] = L[2] * sz;     m[14] = pz / zHalf;
+    m[3] = 0;             m[7] = 0;             m[11] = 0;             m[15] = 1;
+  }
+
+  /** Build texel-snapped dual-cascade directional lightVPs ahead of camera */
+  update(camEye, fwd, sunDir, tier = 2, farAllowed = true) {
+    if (this.broken) { this.active = false; this.farActive = false; return false; }
     const t = (tier === 0 || sunDir[1] <= 0.04) ? 0 : (tier === 1 ? 1 : 2);
     this.tier = t;
-    if (!t) { this.active = false; return false; }
-    const size = SHD_SIZE[t];
-    const R = SHD_RAD[t];
+    if (!t) { this.active = false; this.farActive = false; this.farNeedsRender = false; return false; }
+    const size = SHD_SIZE[t], R = SHD_RAD[t];
+    const farSize = SHD_FAR_SIZE[t], farR = SHD_FAR_RAD[t];
     this.radius = R;
-    this._ensureSize(size);
+    this.farRadius = farR;
+    if (!this._ensureDepthTarget(this.fbo, "tex", "size", size)) {
+      this.active = false; this.farActive = false; this.broken = true;
+      return false;
+    }
+    const useFar = !!(farAllowed && t >= 2);
+    if (!useFar && this.texFar) {
+      this.gl.deleteTexture(this.texFar);
+      this.texFar = null;
+      this.farSize = 0;
+    }
+    const farOk = useFar && this._ensureDepthTarget(this.fboFar, "texFar", "farSize", farSize);
     this.active = true;
 
     const L = norm(sunDir);
@@ -229,38 +276,39 @@ export class ShadowMap {
     const right = norm(cross(upRef, L));
     const up = cross(L, right);
 
-    const fLen = Math.hypot(fwd[0], fwd[2]) || 1;
-    const fx = fwd[0] / fLen, fz = fwd[2] / fLen;
-    const cx0 = camEye[0] + fx * (R * 0.35);
-    const cy0 = camEye[1];
-    const cz0 = camEye[2] + fz * (R * 0.35);
+    this._buildLightVP(this.lightVP, camEye, fwd, L, right, up, R, size, 0.35, 480);
 
-    const texel = (2 * R) / size;
-    const px = Math.round(dot([cx0, cy0, cz0], right) / texel) * texel;
-    const py = Math.round(dot([cx0, cy0, cz0], up) / texel) * texel;
-    const pz = dot([cx0, cy0, cz0], L);
-
-    // Light orthographic matrix (maps view box [-R..R, -R..R, -420..420] to NDC [-1..1])
-    const s = 1 / R;
-    const sz = -1 / 420; // look along -L
-    const m = this.lightVP;
-    m[0] = right[0] * s;  m[4] = right[1] * s;  m[8]  = right[2] * s;  m[12] = -px * s;
-    m[1] = up[0] * s;     m[5] = up[1] * s;     m[9]  = up[2] * s;     m[13] = -py * s;
-    m[2] = L[0] * sz;     m[6] = L[1] * sz;     m[10] = L[2] * sz;     m[14] = pz / 420;
-    m[3] = 0;             m[7] = 0;             m[11] = 0;             m[15] = 1;
+    if (farOk) {
+      const moved = Math.hypot(camEye[0] - this._farPos[0], camEye[2] - this._farPos[2]);
+      const sunDot = L[0] * this._farSun[0] + L[1] * this._farSun[1] + L[2] * this._farSun[2];
+      const needFar = !this.farActive || this._farTier !== t || moved > 22 || sunDot < 0.99995 || this._farAge >= 5;
+      if (needFar) {
+        this._buildLightVP(this.lightVPFar, camEye, fwd, L, right, up, farR, farSize, 0.25, 950);
+        this._farPos[0] = camEye[0]; this._farPos[1] = camEye[1]; this._farPos[2] = camEye[2];
+        this._farSun[0] = L[0]; this._farSun[1] = L[1]; this._farSun[2] = L[2];
+        this._farTier = t;
+        this._farAge = 0;
+        this.farNeedsRender = true;
+      } else {
+        this._farAge++;
+        this.farNeedsRender = false;
+      }
+      this.farActive = true;
+    } else {
+      this.farActive = false;
+      this.farNeedsRender = false;
+    }
     return true;
   }
 
-  /** Execute shadow depth pass across static, instanced, dynamic and foliage casters */
-  render(o) {
-    if (!this.active || !this.tex) return;
+  _drawDepthBatch(fbo, size, lightVP, slopeBias, polyCellSpan, o, nearOnly) {
     const gl = this.gl;
-    // Unbind shadow map from TEXTURE3 before rendering into its attached FBO to avoid feedback loops
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    // Unbind both shadow textures before binding FBO to prevent WebGL2/Metal feedback loops
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.viewport(0, 0, this.size, this.size);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.viewport(0, 0, size, size);
     gl.colorMask(false, false, false, false);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
@@ -269,13 +317,13 @@ export class ShadowMap {
     gl.clearDepth(1.0);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(2.2, 4.5);
+    gl.polygonOffset(slopeBias[0], slopeBias[1]);
 
-    // 1) Track-shader-format meshes (polygons, landmarks, HeroZones, OSM parts, sheds, trains, trams, cars, air)
+    // 1) Track-shader-format meshes
     {
       const p = this.pTrk, U = p.u;
       gl.useProgram(p.p);
-      gl.uniformMatrix4fv(U.uLightVP, false, this.lightVP);
+      gl.uniformMatrix4fv(U.uLightVP, false, lightVP);
       if (o.setCraters) o.setCraters(p);
       for (const m of o.trkMeshes) {
         if (!m || !m.count) continue;
@@ -285,7 +333,7 @@ export class ShadowMap {
       if (o.polyMesh && o.polyMesh.count && o.polyCells) {
         gl.bindVertexArray(o.polyMesh.vao);
         for (const c of o.polyCells) {
-          if (Math.abs(c.cx - o.kx) > 1 || Math.abs(c.cy - o.kz) > 1) continue;
+          if (Math.abs(c.cx - o.kx) > polyCellSpan || Math.abs(c.cy - o.kz) > polyCellSpan) continue;
           gl.drawArrays(gl.TRIANGLES, c.start, c.count);
         }
       }
@@ -295,7 +343,7 @@ export class ShadowMap {
     if (o.bldN > 0 && o.bldVao) {
       const p = this.pBld, U = p.u;
       gl.useProgram(p.p);
-      gl.uniformMatrix4fv(U.uLightVP, false, this.lightVP);
+      gl.uniformMatrix4fv(U.uLightVP, false, lightVP);
       gl.uniform2f(U.uNearSize, o.nearSize[0], o.nearSize[1]);
       gl.uniform2f(U.uNearStep, o.nearStep, o.nearStep);
       gl.activeTexture(gl.TEXTURE0);
@@ -306,39 +354,54 @@ export class ShadowMap {
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 54, o.bldN);
     }
 
-    // 3) Textured vehicles (cars, buses) & props
-    if (o.mdlSets) {
-      const p = this.pMdl, U = p.u;
-      gl.useProgram(p.p);
-      gl.uniformMatrix4fv(U.uLightVP, false, this.lightVP);
-      for (const set of o.mdlSets) {
-        if (!set || !set.models) continue;
-        for (const m of set.models) {
-          if (!m.n) continue;
-          gl.bindVertexArray(m.vao);
-          gl.drawArraysInstanced(gl.TRIANGLES, 0, m.count, m.n);
+    // 3) Near-only details: textured vehicles/props & volumetric foliage
+    if (nearOnly) {
+      if (o.mdlSets) {
+        const p = this.pMdl, U = p.u;
+        gl.useProgram(p.p);
+        gl.uniformMatrix4fv(U.uLightVP, false, lightVP);
+        gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+        for (const set of o.mdlSets) {
+          if (!set || !set.models) continue;
+          for (const m of set.models) {
+            if (!m.n) continue;
+            gl.bindVertexArray(m.vao);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, m.count, m.n);
+          }
         }
+        gl.disable(gl.CULL_FACE);
       }
-    }
-
-    // 4) Near volumetric foliage (trees + leafy bushes)
-    if (o.foliage && o.foliage.trees > 0) {
-      const p = this.pFol, U = p.u;
-      gl.useProgram(p.p);
-      gl.uniformMatrix4fv(U.uLightVP, false, this.lightVP);
-      gl.uniform3fv(U.uEye, o.eye);
-      gl.uniform3fv(U.uSunDir, o.sunDir);
-      gl.uniform4fv(U.uSeason, o.season);
-      gl.uniform4fv(U.uWind, o.wind || [1, 0, 2.5, 1.3]);
-      gl.uniform1f(U.uTime, o.time);
-      if (U.uShadowRad) gl.uniform1f(U.uShadowRad, this.radius + 35);
-      gl.bindVertexArray(o.foliage.vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, o.foliage.mesh.nIdx, gl.UNSIGNED_SHORT, 0, o.foliage.trees);
+      if (o.foliage && o.foliage.trees > 0) {
+        const p = this.pFol, U = p.u;
+        gl.useProgram(p.p);
+        gl.uniformMatrix4fv(U.uLightVP, false, lightVP);
+        gl.uniform3fv(U.uEye, o.eye);
+        gl.uniform3fv(U.uSunDir, o.sunDir);
+        gl.uniform4fv(U.uSeason, o.season);
+        gl.uniform4fv(U.uWind, o.wind || [1, 0, 2.5, 1.3]);
+        gl.uniform1f(U.uTime, o.time);
+        if (U.uShadowRad) gl.uniform1f(U.uShadowRad, this.radius + 35);
+        gl.bindVertexArray(o.foliage.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, o.foliage.mesh.nIdx, gl.UNSIGNED_SHORT, 0, o.foliage.trees);
+      }
     }
 
     gl.bindVertexArray(null);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.colorMask(true, true, true, true);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  /** Execute Cascade 0 (crisp near shadow pass) */
+  render(o) {
+    if (!this.active || !this.tex) return;
+    this._drawDepthBatch(this.fbo, this.size, this.lightVP, [2.2, 4.5], 1, o, true);
+  }
+
+  /** Execute Cascade 1 (throttled far skyline/bridge shadow pass) */
+  renderFar(o) {
+    if (!this.farActive || !this.texFar || !this.farNeedsRender) return;
+    this.farNeedsRender = false;
+    this._drawDepthBatch(this.fboFar, this.farSize, this.lightVPFar, [2.8, 6.0], 2, o, false);
   }
 }

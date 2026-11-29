@@ -3,6 +3,8 @@ import { Sound } from "./audio.js";
 import { drawPanel } from "./panel.js";
 import { buildLandmarks, buildTrainsheds, setLandmarkWater } from "./landmarks.js";
 import { buildHeroZonesP4 } from "./herozones_p4.js";
+import { buildHeroZonesP5 } from "./herozones_p5.js";
+import { buildHeroZonesP6 } from "./herozones_p6.js";
 import { buildParts } from "./parts.js";
 import { CityTiles, metresPerDegree } from "./city.js";
 import { Solids } from "./collide.js";
@@ -16,7 +18,7 @@ import {
 } from "./weather.js";
 import { Foliage } from "./foliage.js";
 import { ShadowMap } from "./shadows.js";
-import { compile, texFromImage, gridMesh, M4, norm, cross, add, scale, sub } from "./engine.js";
+import { compile, texFromImage, gridMesh, M4, norm, cross, add, scale, sub, FBuf } from "./engine.js";
 import { LAYERS, drawHud, isAuthenticStreetOrSquare } from "./hud.js";
 import { installInput } from "./input.js";
 import { Route, Driver, KISS, STOCKS, LEVER_MAX } from "./route.js";
@@ -42,8 +44,8 @@ import {
   danubeLane, RiverTraffic, buildRiverTraffic
 } from "./traffic.js";
 import { bindSettings, loadPrefs, savePrefs } from "./settings.js";
-import { RunScore, CATS, starsFor } from "./score.js";
-import { MISSIONS, TIERS, totalStars, renderMissions, scorecardHTML, starStr, dailyMission, DISPATCH, mTitle, tierName } from "./missions.js";
+import { RunScore, CATS, starsFor, BKK_CATS, BkkRunScore, STUNT_CATS, StuntRunScore } from "./score.js";
+import { MISSIONS, BKK_MISSIONS, TIERS, totalStars, renderMissions, scorecardHTML, starStr, dailyMission, DISPATCH, mTitle, tierName } from "./missions.js";
 import { tt, LANG } from "./i18n.js";
 import { buildHeart, buildBulbs } from "./easter.js";
 import { initPhotoFx } from "./photofx.js";
@@ -128,12 +130,13 @@ export async function boot(assets) {
         const r = await fetch(url);
         if (r.ok) return await r.json();
         if (r.status === 404) return null;
-      } catch {}
+      } catch { }
       if (i < retries) await new Promise(res => setTimeout(res, 220 * (i + 1)));
     }
     return null;
   }
   const IS_SAFARI = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+  const IS_MAC = /Macintosh|Mac OS X/i.test(navigator.userAgent);
   const cv = document.getElementById("gl");
   cv.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
@@ -146,9 +149,10 @@ export async function boot(assets) {
   if (!gl || gl.isContextLost()) gl = cv.getContext("webgl2", { antialias: false, depth: true });
   if (!gl || gl.isContextLost()) {
     const msg = !gl
-      ? "This needs WebGL2. Try a different browser."
+      ? tt("A böngésző átmenetileg letiltotta a WebGL2-t (Safari/GPU memória-korlát miatt). Zárj be pár fület vagy nyisd újra a böngészőablakot, majd próbáld újra.",
+        "This needs WebGL2 (if Safari just had a GPU memory reset, close extra tabs or reopen the window and reload).")
       : tt("WebGL kontextus elfogyott (Safari/GPU limit) — zárj be pár fület és frissíts rá (Cmd+R).",
-           "WebGL context lost on startup (browser GPU limit) — close extra tabs and reload.");
+        "WebGL context lost on startup (browser GPU limit) — close extra tabs and reload.");
     document.getElementById("err").textContent = msg;
     window.__loadFail && window.__loadFail(msg);
     return;
@@ -219,8 +223,8 @@ export async function boot(assets) {
         }
       }
     }
-    // Sculpt steep Gellért-hegy dolomite cliff (wy ∈ [3060, 3920]), keeping Szent Gellért rakpart
-    // flat within 18 m of the Buda shoreline while rising sharply behind the rock buttresses.
+    // Sculpt steep Gellért-hegy dolomite cliff (wy ∈ [3060, 3740]), keeping Szent Gellért rakpart,
+    // Rudas Baths, Erzsébet híd abutment and Tabán smoothly on natural terrain.
     {
       const [rkX, rkY] = geoToFrame(47.484, 19.051);
       if (isLine70Frame && rkX > 18000 && rkX < spanX && rkY > 2500 && rkY < spanY) {
@@ -232,12 +236,12 @@ export async function boot(assets) {
         };
         const u0 = Math.max(0, Math.floor(20280 / spanX * W_));
         const u1 = Math.min(W_ - 1, Math.ceil(21120 / spanX * W_));
-        const v0 = Math.max(0, Math.floor((1 - 3920 / spanY) * H_));
+        const v0 = Math.max(0, Math.floor((1 - 3740 / spanY) * H_));
         const v1 = Math.min(H_ - 1, Math.ceil((1 - 3060 / spanY) * H_));
         for (let py = v0; py <= v1; py++) {
           const wy = (1 - (py + 0.5) / H_) * spanY;
-          if (wy < 3060 || wy > 3920) continue;
-          const envY = Math.min(1, (wy - 3060) / 140) * Math.min(1, (3920 - wy) / 140);
+          if (wy < 3060 || wy > 3740) continue;
+          const envY = Math.min(1, (wy - 3060) / 140) * Math.min(1, (3740 - wy) / 140);
           const eBank = shoreAt(wy);
           const pxBank = Math.max(0, Math.min(W_ - 1, Math.round(((eBank - 6) / spanX) * W_ - 0.5)));
           const bIdx = (py * W_ + pxBank) * 4;
@@ -245,8 +249,8 @@ export async function boot(assets) {
           for (let px = u0; px <= u1; px++) {
             const wx = ((px + 0.5) / W_) * spanX;
             const dist = eBank - wx;
-            if (dist < 18 || dist > 165) continue;
-            const rise = dist < 95 ? (dist - 18) / 77 : Math.max(0, 1 - (dist - 95) / 70);
+            if (dist < 22 || dist > 165) continue;
+            const rise = dist < 95 ? (dist - 22) / 73 : Math.max(0, 1 - (dist - 95) / 70);
             const ridge = Math.pow(rise, 0.72) * (42 + 12 * Math.sin(wy * 0.017));
             const targetM = shoreM + ridge * envY;
             const i = (py * W_ + px) * 4;
@@ -364,15 +368,16 @@ export async function boot(assets) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([200, 196, 188, 255]));
       return t;
     });
-    const KIT_FAMILIES = ["tenement", "interwar", "cube", "village", "villa", "mav", "oldtown", "garden", "civic", "szocreal", "lakopark", "teglablokk", "hall", "panel", "mav_station"];
+    const KIT_FAMILIES = ["tenement", "interwar", "cube", "village", "villa", "mav", "oldtown", "garden", "civic", "szocreal", "lakopark", "teglablokk", "hall", "panel", "mav_station", "glass_office", "szecesszio", "modern_res"];
     const fams = new Int32Array(KIT_FAMILIES.length * 2);
     let size = [1024, 1024];
     try {
       const meta = await fetchJsonRetry(base + "facade_kit.json");
       if (meta && meta.sheets > 0 && meta.families) {
-        const useLite = !!state.lite || IS_SAFARI;
+        const useLite = !!state.lite || IS_SAFARI || IS_MAC;
         const colUrl = base + (useLite && meta.liteAtlas ? "facade_kit_lite.webp" : "facade_kit.webp");
-        const mskUrl = base + (useLite && meta.liteAtlas ? "facade_kit_mask_lite.png" : "facade_kit_mask.png");
+        // Half-res mask (~2.9 MB disk / ~11 MB VRAM) saves ~45 MB VRAM on all platforms with identical silhouette sharpness
+        const mskUrl = base + (meta.liteAtlas ? "facade_kit_mask_lite.png" : "facade_kit_mask.png");
         const imgs = await Promise.all([loadImage(colUrl).catch(() => loadImage(base + "facade_kit.webp")),
         loadImage(mskUrl).catch(() => loadImage(base + "facade_kit_mask.png"))]);
         imgs.forEach((img, i) => {
@@ -517,15 +522,46 @@ export async function boot(assets) {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     const b2 = mk();
     gl.bindBuffer(gl.ARRAY_BUFFER, b2);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.cols, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    let colMax = 0;
+    for (let i = 0; i < mesh.cols.length; i++) if (mesh.cols[i] > colMax) colMax = mesh.cols[i];
+    if (colMax <= 1.005) {
+      const c8 = new Uint8Array(mesh.cols.length);
+      for (let i = 0; i < mesh.cols.length; i++) {
+        const v = (mesh.cols[i] * 255 + 0.5) | 0;
+        c8[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+      }
+      gl.bufferData(gl.ARRAY_BUFFER, c8, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.UNSIGNED_BYTE, true, 0, 0);
+    } else {
+      gl.bufferData(gl.ARRAY_BUFFER, mesh.cols, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    }
     // a mesh that knows its own normals hands them over; the rest leave the
     // attribute disabled, which the shader reads as "work it out yourself"
     if (mesh.nrms && mesh.nrms.length) {
       const b3 = mk();
       gl.bindBuffer(gl.ARRAY_BUFFER, b3);
-      gl.bufferData(gl.ARRAY_BUFFER, mesh.nrms, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+      // Polygon buildings (mesh.info present) pack world-metre wall u and sWall inside nrms;
+      // only quantize true unit-length normals to Int8.
+      let nrmMax = 0;
+      if (!(mesh.info && mesh.info.length)) {
+        for (let i = 0; i < mesh.nrms.length; i++) {
+          const a = mesh.nrms[i] < 0 ? -mesh.nrms[i] : mesh.nrms[i];
+          if (a > nrmMax) nrmMax = a;
+        }
+      }
+      if (!(mesh.info && mesh.info.length) && nrmMax <= 1.02) {
+        const n8 = new Int8Array(mesh.nrms.length);
+        for (let i = 0; i < mesh.nrms.length; i++) {
+          const v = Math.round(mesh.nrms[i] * 127);
+          n8[i] = v < -127 ? -127 : v > 127 ? 127 : v;
+        }
+        gl.bufferData(gl.ARRAY_BUFFER, n8, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.BYTE, true, 0, 0);
+      } else {
+        gl.bufferData(gl.ARRAY_BUFFER, mesh.nrms, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+      }
     } else {
       gl.disableVertexAttribArray(2);
       gl.vertexAttrib3f(2, 0, 0, 0);
@@ -541,6 +577,7 @@ export async function boot(assets) {
       gl.vertexAttrib4f(3, 0, 0, 0, 0);
     }
     gl.bindVertexArray(null);
+    mesh.verts = null; mesh.cols = null; mesh.nrms = null; mesh.info = null;
     return { vao, count: mesh.count, bufs };
   }
   function freeVao(m) {
@@ -742,10 +779,10 @@ export async function boot(assets) {
   };
   traffic.trains.push(playerTrain);
 
-  function dynamicVao(withNormals = false) {
+  function dynamicVao(withNormals = false, initVerts = 8192) {
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
-    const cap = 3 * 400000;
+    const cap = 3 * initVerts;
     const b1 = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, b1);
     gl.bufferData(gl.ARRAY_BUFFER, cap * 4, gl.DYNAMIC_DRAW);
@@ -766,19 +803,19 @@ export async function boot(assets) {
       gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
     }
     gl.bindVertexArray(null);
-    return { vao, vb: b1, cb: b2, nb: b3, count: 0, cap };
+    return { vao, vb: b1, cb: b2, nb: b3, count: 0, vCap: cap, cCap: cap, nCap: withNormals ? cap : 0 };
   }
-  const peopleDyn = dynamicVao();
-  const heroDyn = dynamicVao();
-  const trainDyn = dynamicVao(true);
-  const airDyn = dynamicVao(true);
+  const peopleDyn = dynamicVao(false, 8192);
+  const heroDyn = dynamicVao(false, 4096);
+  const trainDyn = dynamicVao(true, 32768);
+  const airDyn = dynamicVao(true, 4096);
   const air = new AirTraffic(demAt);
-  const xingDyn = dynamicVao();
-  const carDyn = dynamicVao();
-  const shipDyn = dynamicVao();
-  const lampDyn = dynamicVao();      // the lit heads of the platform lamps
-  const heartDyn = dynamicVao(true); // Dobogókő (easter.js)
-  const bulbDyn = dynamicVao(true);  // photo mode's placed lamps
+  const xingDyn = dynamicVao(false, 4096);
+  const carDyn = dynamicVao(false, 32768);
+  const shipDyn = dynamicVao(false, 8192);
+  const lampDyn = dynamicVao(false, 4096);      // the lit heads of the platform lamps
+  const heartDyn = dynamicVao(true, 2048); // Dobogókő (easter.js)
+  const bulbDyn = dynamicVao(true, 2048);  // photo mode's placed lamps
   // Budapest's city box in this line's frame (east, north), for the
   // vegetation: fewer garden trees in the tenement districts
   const cityBoxLine = (() => {
@@ -787,17 +824,18 @@ export async function boot(assets) {
     const mlon = 111412.84 * Math.cos(p) - 93.5 * Math.cos(3 * p);
     return new Float32Array([(18.93 - W.west) * mlon, (47.39 - W.south) * mlat, (19.25 - W.west) * mlon, (47.58 - W.south) * mlat]);
   })();
-  // ---- textured models (tools/bake_models.py): the road traffic's cars.
-  // Loaded in the background; until they arrive the cars are the old boxes.
+  // ---- textured models (tools/bake_models.py + tools/bake_fleet.py): cars, buses, Danube boats, bikes & scooters.
   const pMdl = compile(gl, S.MODEL_VS, S.MODEL_FS);
-  let carModels = null;
-  (async () => {
+  let carModels = null, fleetModels = null;
+  async function loadModelPack(jsonName) {
     try {
       const base = (window.DATA_BASE || "data/") + "models/";
-      const meta = await fetch(base + "cars.json").then(r => r.json());
+      const meta = await fetchJsonRetry(base + jsonName);
+      if (!meta || !meta.atlas || !meta.models) return null;
       const img = await loadImage(base + meta.atlas);
       const tex = gl.createTexture();
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -818,18 +856,21 @@ export async function boot(assets) {
         gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(4, 1);
         gl.bindVertexArray(null);
         m.n = 0;
+        delete m.pos; delete m.uv; delete m.nrm;
       }
       meta.tex = tex;
-      carModels = meta;
-    } catch (e) { console.warn("car models unavailable", e); }
-  })();
+      return meta;
+    } catch (e) { console.warn(jsonName + " unavailable", e); return null; }
+  }
+  loadModelPack("cars.json").then(m => { carModels = m; });
+  loadModelPack("fleet.json").then(m => { fleetModels = m; });
   // ---- graffiti (owner, Oct 2026): pieces from the sticker pack's graffiti
   // sheet on the spots geom.js collected (walls beside the line, standing
   // wagons). Built once, after the yard and the walls; not on phones.
   const pDec = compile(gl, S.DECAL_VS, S.DECAL_FS);
   let graffiti = null;
   async function makeGraffiti() {
-    if (state.lite || !graffitiSpots.length) return;
+    if (state.lite || IS_SAFARI || IS_MAC || !graffitiSpots.length) return;
     try {
       const base = window.DATA_BASE || "data/";
       const meta = await fetch(base + "stickers.json").then(r => r.json());
@@ -1020,50 +1061,66 @@ export async function boot(assets) {
     });
     gl.activeTexture(gl.TEXTURE0);
   }
-  function drawModels(vp, eye, sunDir, pal, lift, env) {
-    if (!carModels || !state.show.roads) return;
+  function drawModelPack(pack, vp, eye, sunDir, pal, lift, env) {
+    if (!pack || !state.show.roads) return;
+    if (env && env.reflect && pack === carModels) return;
     gl.useProgram(pMdl.p);
     gl.uniformMatrix4fv(pMdl.u.uVP, false, vp);
     gl.uniform3fv(pMdl.u.uEye, eye);
-    gl.uniform2f(pMdl.u.uGrid, carModels.cols, carModels.rows);
-    gl.uniform1f(pMdl.u.uPull, 0.005);
+    gl.uniform2f(pMdl.u.uGrid, pack.cols, pack.rows);
+    gl.uniform1f(pMdl.u.uPull, 0.007);
     gl.uniform3fv(pMdl.u.uSunDir, sunDir);
     gl.uniform3fv(pMdl.u.uSunCol, pal.sun);
-    gl.uniform3fv(pMdl.u.uSkyCol, pal.zenith);
+    gl.uniform3fv(pMdl.u.uSkyCol, pal.zenith || pal.sky || [0.58, 0.62, 0.68]);
     gl.uniform3fv(pMdl.u.uFogCol, pal.horizon);
     gl.uniform1f(pMdl.u.uFogDensity, pal.fog);
     gl.uniform1f(pMdl.u.uLift, lift);
     if (env) {
       if (pMdl.u.uWet) gl.uniform1f(pMdl.u.uWet, env.wet);
+      if (pMdl.u.uWet) gl.uniform1f(pMdl.u.uWet, env.wet || 0);
       if (pMdl.u.uDither) gl.uniform1f(pMdl.u.uDither, 1.0 / 220.0);
       if (pMdl.u.uCloudDeck) gl.uniform4fv(pMdl.u.uCloudDeck, env.decks.a);
       if (pMdl.u.uCloudShape) gl.uniform4fv(pMdl.u.uCloudShape, env.decks.aShape);
       if (pMdl.u.uCloudWind) gl.uniform4fv(pMdl.u.uCloudWind, env.decks.wind);
       if (pMdl.u.uCloudT) gl.uniform1f(pMdl.u.uCloudT, env.cloudT);
       if (pMdl.u.uCloudShadow) gl.uniform1f(pMdl.u.uCloudShadow, env.cloudShadow);
+      if (env.decks) {
+        if (pMdl.u.uCloudDeck) gl.uniform4fv(pMdl.u.uCloudDeck, env.decks.a);
+        if (pMdl.u.uCloudShape) gl.uniform4fv(pMdl.u.uCloudShape, env.decks.aShape);
+        if (pMdl.u.uCloudWind) gl.uniform4fv(pMdl.u.uCloudWind, env.decks.wind);
+        if (pMdl.u.uCloudT) gl.uniform1f(pMdl.u.uCloudT, env.cloudT || 0);
+        if (pMdl.u.uCloudShadow) gl.uniform1f(pMdl.u.uCloudShadow, env.cloudShadow ?? 1.0);
+      }
     }
     setStreetLights(pMdl);
-    setShadows(pMdl, !(env && env.reflect));
-    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, carModels.tex);
+    setShadows(pMdl, !(env && (env.reflect || env.noShadow)));
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, pack.tex);
     gl.uniform1i(pMdl.u.uTex, 7);
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-12.0, -26.0);
-    for (const m of carModels.models) {
+    gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+    for (const m of pack.models) {
       if (!m.n) continue;
+      if (env && env.reflect && !(m.kinds && m.kinds[0] && (m.kinds[0].startsWith("ship_") || m.kinds[0] === "train"))) continue;
       gl.bindVertexArray(m.vao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, m.count, m.n);
     }
-    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.disable(gl.CULL_FACE);
     gl.activeTexture(gl.TEXTURE0);
   }
-  function uploadModelInstances(inst) {
-    if (!carModels) return;
-    carModels.models.forEach((m, i) => {
+  function drawModels(vp, eye, sunDir, pal, lift, env) {
+    drawModelPack(carModels, vp, eye, sunDir, pal, lift, env);
+    drawModelPack(fleetModels, vp, eye, sunDir, pal, lift, env);
+  }
+  function uploadModelPack(pack, inst) {
+    if (!pack) return;
+    pack.models.forEach((m, i) => {
       const a = inst && inst[i] ? inst[i] : [];
       m.n = a.length / 8;
       if (!m.n) return;
       gl.bindBuffer(gl.ARRAY_BUFFER, m.ib);
       if (m.n > m.icap) { m.icap = m.n * 2; gl.bufferData(gl.ARRAY_BUFFER, 4 * 8 * m.icap, gl.DYNAMIC_DRAW); }
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(a));
+      if (!m.farr || m.farr.length < a.length) m.farr = new Float32Array(m.icap * 8);
+      m.farr.set(a);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.farr.subarray(0, a.length));
     });
   }
   const dobogo = (routeData.peaks || []).find(p => /Dobogó/.test(p.name));
@@ -1079,6 +1136,7 @@ export async function boot(assets) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  let lastPanelT = -1e9;
   const cabVao = gl.createVertexArray();
   gl.bindVertexArray(cabVao);
   const cabPos = gl.createBuffer();
@@ -1095,26 +1153,27 @@ export async function boot(assets) {
   gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
   let cabCount = 0;
-  const sigDyn = dynamicVao();
+  const sigDyn = dynamicVao(false, 4096);
   function upload(dyn, mesh) {
     if (!mesh || !mesh.verts || mesh.count === 0) { dyn.count = 0; return; }
     gl.bindVertexArray(dyn.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, dyn.vb);
-    if (mesh.verts.length > dyn.cap) {
-      dyn.cap = Math.max(mesh.verts.length, dyn.cap * 2);
-      gl.bufferData(gl.ARRAY_BUFFER, dyn.cap * 4, gl.DYNAMIC_DRAW);
+    if (mesh.verts.length > dyn.vCap) {
+      dyn.vCap = Math.max(mesh.verts.length, dyn.vCap * 2);
+      gl.bufferData(gl.ARRAY_BUFFER, dyn.vCap * 4, gl.DYNAMIC_DRAW);
     }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh.verts);
     gl.bindBuffer(gl.ARRAY_BUFFER, dyn.cb);
-    if (mesh.cols.length > dyn.cap) {
-      gl.bufferData(gl.ARRAY_BUFFER, dyn.cap * 4, gl.DYNAMIC_DRAW);
+    if (mesh.cols.length > dyn.cCap) {
+      dyn.cCap = Math.max(mesh.cols.length, dyn.cCap * 2);
+      gl.bufferData(gl.ARRAY_BUFFER, dyn.cCap * 4, gl.DYNAMIC_DRAW);
     }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh.cols);
     if (dyn.nb && mesh.nrms) {
       gl.bindBuffer(gl.ARRAY_BUFFER, dyn.nb);
-      if (mesh.nrms.length > (dyn.nbCap || dyn.cap)) {
-        dyn.nbCap = Math.max(mesh.nrms.length, dyn.cap);
-        gl.bufferData(gl.ARRAY_BUFFER, dyn.nbCap * 4, gl.DYNAMIC_DRAW);
+      if (mesh.nrms.length > dyn.nCap) {
+        dyn.nCap = Math.max(mesh.nrms.length, dyn.nCap * 2);
+        gl.bufferData(gl.ARRAY_BUFFER, dyn.nCap * 4, gl.DYNAMIC_DRAW);
       }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh.nrms);
     }
@@ -1199,6 +1258,7 @@ export async function boot(assets) {
   const roadData = buildRoads(roadWays, (ctx.roads && ctx.roads.widths) ? ctx.roads.widths : [], demAt,
     (north) => wA + wB * north, railDistAt);
   const roadMesh = colouredVao(roadData);
+  const roadCells = roadData.cells || null;
   // vehicles drive on the surface the road was laid on
   // the road surface under every car, every frame, was nine DEM samples and a
   // rail-grid search each: kept on a 1 m grid (the ground does not move)
@@ -1300,6 +1360,15 @@ export async function boot(assets) {
     if (on) {
       gl.uniformMatrix4fv(pr.u.uLightVP, false, shadowMap.lightVP);
       gl.uniform1f(pr.u.uShadowInvRes, 1.0 / shadowMap.size);
+    }
+    if (pr.u.uShadowMapFar) {
+      const farOn = !!(on && shadowMap.farActive && shadowMap.texFar);
+      gl.uniform1i(pr.u.uShadowMapFar, 5);
+      gl.uniform1f(pr.u.uShadowFarAmt, farOn ? 1.0 : 0.0);
+      if (farOn) {
+        gl.uniformMatrix4fv(pr.u.uLightVPFar, false, shadowMap.lightVPFar);
+        gl.uniform1f(pr.u.uShadowFarInvRes, 1.0 / shadowMap.farSize);
+      }
     }
   }
   function triggerDestructionImpact(pX, pY, pN, power = 1.0, opts = {}) {
@@ -1519,6 +1588,15 @@ export async function boot(assets) {
     // madach: Madách-házak twin red-brick gateway blocks
     lmBoxes.push((x, y) => x > 21295 && x < 21395 && y > 4535 && y < 4635);
   }
+  const hasBudapest = isFinite(demAt(deakX, deakY));
+  const hz5Data = isLine70Frame && hasBudapest
+    ? buildHeroZonesP5(demAt, (fn) => lmBoxes.push(fn))
+    : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0, trees: [] };
+  const hz5Mesh = colouredVao(hz5Data);
+  const hz6Data = isLine70Frame && hasBudapest
+    ? buildHeroZonesP6(demAt, (fn) => lmBoxes.push(fn))
+    : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0, trees: [] };
+  const hz6Mesh = colouredVao(hz6Data);
   const onLandmarkFootprint = (x, y) => lmBoxes.some(fn => fn(x, y));
 
   // Inner-Budapest historic & commercial facade cleanup: fix misclassified panel blocks (cls 7 / fam >= 14)
@@ -1569,7 +1647,6 @@ export async function boot(assets) {
       return h;
     });
   const lmMesh = colouredVao(lmData);
-  const hasBudapest = isFinite(demAt(deakX, deakY));
   const hz4Data = isLine70Frame && hasBudapest
     ? buildHeroZonesP4(demAt)
     : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0, trees: [] };
@@ -1584,6 +1661,8 @@ export async function boot(assets) {
     const pts = [];
     for (const t of (lmData.trees || [])) pts.push([t[0], t[1], t[2], t[3], t[4], t[5]]);
     for (const t of (hz4Data.trees || [])) pts.push([t[0], t[1], t[2], t[3], t[4], t[5]]);
+    for (const t of (hz5Data.trees || [])) pts.push([t[0], t[1], t[2], t[3], t[4], t[5]]);
+    for (const t of (hz6Data.trees || [])) pts.push([t[0], t[1], t[2], t[3], t[4], t[5]]);
     if (isLine70Frame && hasBudapest) {
       const pushShrub = (x, y, h = 1.7, w = 2.1) => {
         const g = demAt(x, y);
@@ -1878,7 +1957,8 @@ export async function boot(assets) {
     : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0, cells: [] };
   const polyMesh = colouredVao(polyB);
   // OSM 3D building parts: the Parliament, the Bazilika, the Opera … from the data
-  const partsMesh = colouredVao(buildParts(ctx.parts, demAt));
+  const baseParts = (ctx.parts || []).filter(p => !onLandmarkFootprint(p.x, p.y));
+  const partsMesh = colouredVao(buildParts(baseParts, demAt));
 
   // ---- the collision world (collide.js): the same footprints, parts and
   // structures, as solids the car, the plane and the drone run into
@@ -1905,7 +1985,7 @@ export async function boot(assets) {
     solids.addPoly(pts, (p.mh || 0) > 2 ? lo + p.mh : lo - 2, lo + p.h, owner);
   });
   solidPolys(polyList, "base", shedIdx);
-  solidParts(ctx.parts, "base");
+  solidParts(baseParts, "base");
   // Register Néprajzi Múzeum walkable curved roof garden + 1956 memorial podium + Citadella & Budavár colliders
   for (const a of ctx.landmarks || []) {
     if (a.key === "gellert") {
@@ -2036,6 +2116,7 @@ export async function boot(assets) {
           const parts = [];
           for (const p of body.parts) {
             const [x, y] = tx(p.x, p.y);
+            if (onLandmarkFootprint(x, y)) continue;
             // Replace solid central Keleti shed & west facade OSM blocks with hollow glass-and-iron trainshed
             if (isLine70Frame && x > 23266 && x < 23455 && y > 4861 && y < 4910 && (p.h || 0) > 25) continue;
             // Remove generic solid blocks overlapping Gellért Citadella fortress peak
@@ -2283,13 +2364,14 @@ export async function boot(assets) {
         }
         if (m.owner) solids.removeOwner(m.owner);
       });
-      if (state.cityR) city.R = state.cityR;
+      city.maxLoaded = IS_SAFARI ? 16 : (IS_MAC ? 20 : 40);
+      city.R = IS_SAFARI ? Math.min(state.cityR || 1800, 1800) : (IS_MAC ? Math.min(state.cityR || 1900, 1900) : (state.cityR || 3000));
       window.__setCityR = (r) => { city.R = r; };
     }
   } catch (e) { console.warn("city layer unavailable", e); }
   // the Királyréti kisvasút (kisvasut.js), where this line's world holds it
   let kisvasut = null, kisTrack = null;
-  const kisDyn = dynamicVao();
+  const kisDyn = dynamicVao(false, 8192);
   try {
     const kd = await fetchJsonRetry(`${window.DATA_BASE || "data/"}kisvasut.json`);
     const lineK = new URLSearchParams(location.search).get("line") || "line70";
@@ -2357,9 +2439,9 @@ export async function boot(assets) {
 
   // Budapest's trams (trams.js): 1, 2, 3, 4, 6, 56, 61 on their OSM routes
   let trams = null;
-  const tramDyn = dynamicVao();
-  const tlDyn = dynamicVao();                 // traffic signals near the camera
-  const walkDyn = dynamicVao();               // people walking near the camera
+  const tramDyn = dynamicVao(false, 24576);
+  const tlDyn = dynamicVao(false, 4096);                 // traffic signals near the camera
+  const walkDyn = dynamicVao(false, 16384);               // people walking near the camera
   try {
     const td = await fetchJsonRetry(`${window.DATA_BASE || "data/"}trams.json`);
     if (td) trams = new Trams(td, assets.world.near, demAt, (n) => wA + wB * n, (x, n) => coverAt(x, n) === 9, railDistAt);
@@ -2577,21 +2659,29 @@ export async function boot(assets) {
     gl.uniform1f(pMdl.u.uPull, 0.003);
     gl.uniform3fv(pMdl.u.uSunDir, sunDir);
     gl.uniform3fv(pMdl.u.uSunCol, pal.sun);
-    gl.uniform3fv(pMdl.u.uSkyCol, pal.zenith);
+    gl.uniform3fv(pMdl.u.uSkyCol, pal.zenith || pal.sky || [0.58, 0.62, 0.68]);
     gl.uniform3fv(pMdl.u.uFogCol, pal.horizon);
     gl.uniform1f(pMdl.u.uFogDensity, pal.fog);
     gl.uniform1f(pMdl.u.uLift, lift);
     if (env) {
       if (pMdl.u.uWet) gl.uniform1f(pMdl.u.uWet, env.wet);
+      if (pMdl.u.uWet) gl.uniform1f(pMdl.u.uWet, env.wet || 0);
       if (pMdl.u.uDither) gl.uniform1f(pMdl.u.uDither, 1.0 / 220.0);
       if (pMdl.u.uCloudDeck) gl.uniform4fv(pMdl.u.uCloudDeck, env.decks.a);
       if (pMdl.u.uCloudShape) gl.uniform4fv(pMdl.u.uCloudShape, env.decks.aShape);
       if (pMdl.u.uCloudWind) gl.uniform4fv(pMdl.u.uCloudWind, env.decks.wind);
       if (pMdl.u.uCloudT) gl.uniform1f(pMdl.u.uCloudT, env.cloudT);
       if (pMdl.u.uCloudShadow) gl.uniform1f(pMdl.u.uCloudShadow, env.cloudShadow);
+      if (env.decks) {
+        if (pMdl.u.uCloudDeck) gl.uniform4fv(pMdl.u.uCloudDeck, env.decks.a);
+        if (pMdl.u.uCloudShape) gl.uniform4fv(pMdl.u.uCloudShape, env.decks.aShape);
+        if (pMdl.u.uCloudWind) gl.uniform4fv(pMdl.u.uCloudWind, env.decks.wind);
+        if (pMdl.u.uCloudT) gl.uniform1f(pMdl.u.uCloudT, env.cloudT || 0);
+        if (pMdl.u.uCloudShadow) gl.uniform1f(pMdl.u.uCloudShadow, env.cloudShadow ?? 1.0);
+      }
     }
     setStreetLights(pMdl);
-    setShadows(pMdl, !(env && env.reflect));
+    setShadows(pMdl, !(env && (env.reflect || env.noShadow)));
     gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D, propSet.tex);
     gl.uniform1i(pMdl.u.uTex, 12);
     for (const m of propSet.models) {
@@ -2738,7 +2828,7 @@ export async function boot(assets) {
   // stage decides what that looks like. Without it the sun, a lit cloud top
   // and a snowfield all clip at white and the only way to see the sky is to
   // darken the ground. Falls back to 8-bit where the extension is missing.
-  const hdrOK = !!(gl.getExtension("EXT_color_buffer_half_float")
+  const hdrOK = !IS_SAFARI && !IS_MAC && !!(gl.getExtension("EXT_color_buffer_half_float")
     || gl.getExtension("EXT_color_buffer_float"));
   const HDR_FMT = hdrOK ? gl.RGBA16F : gl.RGBA8;
   const HDR_TYPE = hdrOK ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
@@ -2870,7 +2960,7 @@ export async function boot(assets) {
     // slow and comes back when they recover, so a weaker machine stays smooth
     const scale = Math.max(0.6, Math.round(Math.min(w, h) / 300)
       / ((state.sharp || 1.4) * (state.dynRes || 1)));
-    const maxW = IS_SAFARI ? 1920 : 2600, maxH = IS_SAFARI ? 1200 : 1600;
+    const maxW = IS_SAFARI ? 1440 : 2600, maxH = IS_SAFARI ? 900 : 1600;
     RES.w = Math.max(320, Math.min(maxW, Math.round(w / scale)));
     RES.h = Math.max(180, Math.min(maxH, Math.round(h / scale)));
     sizeTarget(RES.w, RES.h);
@@ -3431,7 +3521,8 @@ export async function boot(assets) {
     if (state.car) state.car.active = false;
     if (state.plane) state.plane.active = false;
     if (state.drone) state.drone.active = false;
-    state.tram = null; state.tramBar = false; state.fly = null; state.tour = null; state.passenger = null;
+    state.tram = null; state.tramBar = false; state.bkkRun = null; state.stuntRun = null;
+    state.fly = null; state.tour = null; state.passenger = null;
     state.follow = false; state.followCarIdx = -1; state.followShipIdx = -1; state.cab = true;
     startRun(t.dir, m / 1000, sc, null, { path: svc });
     // seekTo has just put the same service back at its booked place: it is yours now
@@ -3441,7 +3532,7 @@ export async function boot(assets) {
     (state.messages = state.messages || []).push({ text: tt(`Átvetted: ${t.name} · M: kézi vezetés`, `You took over the ${t.name} · M: drive by hand`), t: 5, tone: "good" });
   };
   window.__tram = (ref) => {
-    if (ref === undefined && state.tram) { state.tram = null; state.yaw = 0; state.pitch = -0.02; return; }
+    if (ref === undefined && state.tram) { state.tram = null; state.bkkRun = null; state.yaw = 0; state.pitch = -0.02; return; }
     if (!trams) return;
     const L = state.lastCam; if (!L) return;
     const cur = state.tram;
@@ -3451,7 +3542,9 @@ export async function boot(assets) {
     const say = (a, b) => (state.messages = state.messages || []).push({ text: a, t: 7, tone: b || "" });
     if (!nx) { if (!cur) say(tt("Most nem jár villamos (4:30 és éjfél között közlekednek).", "No trams are running now (they run from 4:30 to midnight)."), "warn"); return; }
     if (ref === undefined && nx.dist > 6000) { say(tt(`A legközelebbi villamos ${(nx.dist / 1000).toFixed(0)} km-re van: válassz vonalat.`, `The nearest tram is ${(nx.dist / 1000).toFixed(0)} km away: pick a line.`), "warn"); return; }
-    boardTram(nx.ri, nx.dep, !!(cur && cur.out));
+    // Auto-switch to dramatic 3/4 platform camera when boarding an underground metro line so 3D trains & stations show immediately
+    const targetMode = (ref && trams.routes[nx.ri]?.mode === "metro" && (!cur || trams.routes[cur.ri]?.mode !== "metro")) ? true : !!(cur && cur.out);
+    boardTram(nx.ri, nx.dep, targetMode);
   };
   // every way onto a tram (the Villamos button, the line bar, the map's tram
   // badges and its pin) ends here, so each leaves the other modes the same way
@@ -3460,6 +3553,7 @@ export async function boot(assets) {
     if (state.car) state.car.active = false;
     if (state.drone) state.drone.active = false;
     if (state.person) state.person.active = false;
+    state.bkkRun = null; state.stuntRun = null;
     state.fly = null; state.tour = null; state.passenger = null; state.follow = false;
     state.followIdx = -1; state.followCarIdx = -1; state.followShipIdx = -1;
     state.map = false; state.mapPin = null;
@@ -3502,9 +3596,28 @@ export async function boot(assets) {
         + (busRefs.length ? `<span class="sep"></span><b>${tt("Busz", "Bus")}</b>` + btns(busRefs, "bkk-bus") : "")
         + (trolRefs.length ? `<span class="sep"></span><b>${tt("Troli", "Trol")}</b>` + btns(trolRefs, "bkk-trol") : "")
         + (metroRefs.length ? `<span class="sep"></span><b>${tt("Metró", "Metro")}</b>` + btns(metroRefs, r => `bkk-${r.toLowerCase()}`) : "")
+        + `<button class="bkk-shift">🏆 ${tt("Műszak", "Shift")}</button>`
         + `<button class="x">${tt("leszáll", "leave")}</button>`;
       tb.querySelectorAll("button[data-ref]").forEach(b => b.addEventListener("click", () => window.__tram(b.dataset.ref)));
-      tb.querySelector(".x").addEventListener("click", () => { state.tramBar = false; if (state.tram) window.__tram(); });
+      tb.querySelector(".bkk-shift").addEventListener("click", () => {
+        const curRoute = state.tram && trams ? trams.routes[state.tram.ri] : null;
+        const match = curRoute && BKK_MISSIONS.find(x => x.type === "bkk" && x.ref === curRoute.ref);
+        if (match) { startMission(match); return; }
+        if (curRoute && curRoute.stopList && curRoute.stopList.length >= 3) {
+          startBkkMission({
+            id: `bkk-live-${curRoute.ref.toLowerCase()}`,
+            tier: 0, type: "bkk", line: "line70", ref: curRoute.ref, mode: curRoute.mode,
+            stopsCount: Math.min(4, curRoute.stopList.length - 1),
+            hour: state.hour, day: state.day, wx: state.wxId || "derult",
+            title: `${curRoute.ref} · ${curRoute.to || tt("BKK műszak", "BKK Shift")}`,
+            title_en: `${curRoute.ref} · ${curRoute.to || "BKK Shift"}`,
+            ri: state.tram.ri,
+          });
+        } else {
+          showMissions();
+        }
+      });
+      tb.querySelector(".x").addEventListener("click", () => { state.tramBar = false; state.bkkRun = null; if (state.tram) window.__tram(); });
       setInterval(() => {
         const on = !state.menu && (!!state.tram || !!state.tramBar);
         tb.classList.toggle("on", on);
@@ -3521,16 +3634,18 @@ export async function boot(assets) {
     if (cb) {
       const picks = [
         [0, tt("🚗 Autó", "🚗 Car"), ""],
+        [2, tt("🚙 SUV", "🚙 SUV"), ""],
         [4, tt("🚕 Taxi", "🚕 Taxi"), ""],
         [5, tt("🚐 Furgon", "🚐 Van"), ""],
-        [6, tt("🚌 Busz 12m", "🚌 Bus 12m"), "bkk-bus"],
-        [7, tt("🚌 Csuklós 18m", "🚌 Artic 18m"), "bkk-bus"],
-        [8, tt("🚎 Troli", "🚎 Trolley"), "bkk-trol"],
+        [6, tt("🚌 12m", "🚌 12m"), "bkk-bus"],
+        [7, tt("🚌 18m", "🚌 18m"), "bkk-bus"],
+        [8, tt("🚎 Troli", "🚎 Trol"), "bkk-trol"],
         [9, tt("🚲 Bubi", "🚲 Bubi"), "bkk-micro"],
-        [10, tt("🛴 E-Roller", "🛴 Scooter"), "bkk-micro"]
+        [10, tt("🛴 Roller", "🛴 Scoot"), "bkk-micro"]
       ];
       cb.innerHTML = `<b>${tt("Jármű", "Drive")}</b>`
         + picks.map(([idx, lbl, cls]) => `<button class="${cls}" data-vi="${idx}">${lbl}</button>`).join("")
+        + `<button class="bkk-stunt">🏁 ${tt("Stunt", "Stunt")}</button>`
         + `<button class="x">${tt("kiszáll", "exit")}</button>`;
       cb.querySelectorAll("button[data-vi]").forEach(b => b.addEventListener("click", () => {
         if (!state.car || !state.car.active) return;
@@ -3541,8 +3656,15 @@ export async function boot(assets) {
         state.messages = state.messages || [];
         state.messages.push({ text: `🚗 ${tt(veh.name, veh.nameEn)}`, t: 2.2, tone: "good" });
       }));
+      cb.querySelector(".bkk-stunt").addEventListener("click", () => {
+        const curVeh = state.car ? PLAYER_VEHICLES[state.car.vehIdx || 0] : null;
+        const targetId = (curVeh && curVeh.id === "escooter") ? "stunt-scooter-danube" : "stunt-bubi-belvaros";
+        const m = BKK_MISSIONS.find(x => x.id === targetId) || BKK_MISSIONS.find(x => x.type === "stunt");
+        if (m) startMission(m);
+      });
       cb.querySelector(".x").addEventListener("click", () => {
         if (state.car) state.car.active = false;
+        state.stuntRun = null;
       });
       setInterval(() => {
         const on = !state.menu && !state.photo && !!(state.car && state.car.active);
@@ -3987,30 +4109,29 @@ export async function boot(assets) {
     }
   }
 
-  // The end of a run: the scorecard, and for a mission the personal best.
-  function finishRun() {
-    if (state.finished) return;
-    state.finished = true;
-    state.paused = true;
-    const res = state.run.result();
-    const m = state.mission;
+  /** Persist mission stars & personal best and return celebratory note HTML. */
+  function recordMissionOutcome(m, res, extra, saveScore = true) {
+    if (!m || !saveScore) return extra;
     const prefs = loadPrefs();
-    let extra = `<p class="note">${tt("Utasok a vonaton", "Passengers on board")}: ${driver.pax || 0}${res.whtkm ? ` · ${res.whtkm.toFixed(0)} Wh/tkm` : ""}</p>`;
-    if (m && !res.assisted && !state.run.derailed) {
-      prefs.missions = prefs.missions || {};
-      const before = totalStars(prefs), old = prefs.missions[m.id];
-      if (!old || res.total > old.total) {
-        prefs.missions[m.id] = { stars: Math.max(res.stars, old ? old.stars : 0), total: res.total };
-        savePrefs(prefs);
-        extra += `<p class="note good">${old ? tt(`Új egyéni csúcs (előtte ${old.total}%)`, `New personal best (was ${old.total}%)`) : tt("Első teljesítés", "First completion")}</p>`;
-      } else extra += `<p class="note">${tt("Egyéni csúcs", "Personal best")}: ${old.total}%</p>`;
-      const after = totalStars(prefs);
-      const t = TIERS.find(t => t.need > before && t.need <= after);
-      if (t) extra += `<p class="note good">${tt("Új fokozat", "New grade")}: <b>${tierName(t)}</b> — ${tt("új feladatok nyíltak meg", "new missions unlocked")}</p>`;
+    prefs.missions = prefs.missions || {};
+    const before = totalStars(prefs), old = prefs.missions[m.id];
+    if (!old || res.total > old.total) {
+      prefs.missions[m.id] = { stars: Math.max(res.stars, old ? old.stars : 0), total: res.total };
+      savePrefs(prefs);
+      extra += `<p class="note good">${old ? tt(`Új egyéni csúcs (előtte ${old.total}%)`, `New personal best (was ${old.total}%)`) : tt("Első teljesítés", "First completion")}</p>`;
+    } else {
+      extra += `<p class="note">${tt("Egyéni csúcs", "Personal best")}: ${old.total}%</p>`;
     }
-    document.getElementById("endTitle").textContent = state.run.derailed ? tt("Kisiklás", "Derailed") : m ? mTitle(m) : tt("Menet vége", "Run complete");
-    document.getElementById("endStars").innerHTML = res.assisted ? "" : starStr(res.stars);
-    document.getElementById("endStats").innerHTML = scorecardHTML(res, CATS, extra);
+    const after = totalStars(prefs);
+    const t = TIERS.find(x => x.need > before && x.need <= after);
+    if (t) extra += `<p class="note good">${tt("Új fokozat", "New grade")}: <b>${tierName(t)}</b> — ${tt("új feladatok nyíltak meg", "new missions unlocked")}</p>`;
+    return extra;
+  }
+
+  function showMissionModal(m, title, stars, statsHtml) {
+    document.getElementById("endTitle").textContent = title;
+    document.getElementById("endStars").innerHTML = stars == null ? "" : starStr(stars);
+    document.getElementById("endStats").innerHTML = statsHtml;
     document.getElementById("endModal").style.display = "block";
     document.getElementById("endRestart").onclick = () => {
       if (m) startMission(m);
@@ -4022,6 +4143,216 @@ export async function boot(assets) {
       if (m) showMissions();
     };
   }
+
+  function setMissionEnv(m) {
+    const setIn = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) { el.value = v; el.dispatchEvent(new Event("input")); }
+    };
+    if (m.day != null) setIn("daySlider", m.day);
+    if (m.hour != null) setIn("timeSlider", m.hour);
+    const wc = document.getElementById("wxChange");
+    if (wc && wc.checked) { wc.checked = false; state.wxChanging = false; }
+    if (m.wx && window.__setWeather) window.__setWeather(m.wx);
+    const ws = document.getElementById("wxSit"); if (ws && m.wx) ws.value = m.wx;
+  }
+
+  // The end of a run: the scorecard, and for a mission the personal best.
+  function finishRun() {
+    if (state.finished) return;
+    state.finished = true;
+    state.paused = true;
+    const res = state.run.result();
+    const m = state.mission;
+    let extra = `<p class="note">${tt("Utasok a vonaton", "Passengers on board")}: ${driver.pax || 0}${res.whtkm ? ` · ${res.whtkm.toFixed(0)} Wh/tkm` : ""}</p>`;
+    extra = recordMissionOutcome(m, res, extra, !!(m && !res.assisted && !state.run.derailed));
+    showMissionModal(
+      m,
+      state.run.derailed ? tt("Kisiklás", "Derailed") : m ? mTitle(m) : tt("Menet vége", "Run complete"),
+      res.assisted ? null : res.stars,
+      scorecardHTML(res, CATS, extra)
+    );
+  }
+
+  function pickBkkStopSlice(r, count) {
+    const list = (r && r.stopList) || [];
+    if (list.length <= count) return list.slice();
+    let startIdx = list.findIndex(st => st.s >= 140);
+    if (startIdx < 0) startIdx = Math.min(1, list.length - count);
+    if (startIdx + count > list.length) startIdx = Math.max(0, list.length - count);
+    return list.slice(startIdx, startIdx + count);
+  }
+
+  function startBkkMission(m) {
+    if (!trams || !trams.routes.length) { console.warn("trams unavailable"); return; }
+    setMissionEnv(m);
+    document.getElementById("endModal").style.display = "none";
+    toggleMenu(false);
+    state.dispatch = null; state.stuntRun = null; state.bkkRun = null;
+    state.finished = false; state.paused = false; state.panel = false;
+    state.messages = [];
+
+    let ri = (m.ri != null && trams.routes[m.ri]) ? m.ri : -1;
+    if (ri < 0) {
+      const cands = trams.routes
+        .map((r, idx) => ({ r, idx }))
+        .filter(o => o.r.ref === m.ref && o.r.stopList && o.r.stopList.length >= 2);
+      const rich = cands.find(o => o.r.stopList.length >= (m.stopsCount || 4) + 1) || cands[0];
+      if (rich) ri = rich.idx;
+    }
+    if (ri < 0) { console.warn("BKK route not found for mission", m); return; }
+
+    const r = trams.routes[ri];
+    const slice = pickBkkStopSlice(r, m.stopsCount || 4);
+    if (!slice.length) return;
+    boardTram(ri, state.hour * 3600, true);
+    state.tram.manual = true;
+    state.tram.s = Math.max(20, slice[0].s - 120);
+    state.tram.v = 0;
+    state.tram.throttle = 0;
+    state.tram.brake = 0;
+    state.tram.doors = false;
+    state.tramBar = true;
+    state.mission = m;
+    state.bkkRun = new BkkRunScore(m, slice, state.hour * 3600);
+    state.messages = state.messages || [];
+    state.messages.push({
+      t: 8, tone: "good",
+      text: tt(`${mTitle(m)}: W gáz · S fék · E ajtók (4 mp csere) · C nézet`, `${mTitle(m)}: W power · S brake · E doors (4 s dwell) · C camera`)
+    });
+  }
+
+  function finishBkkMission() {
+    if (!state.bkkRun || state.finished) return;
+    state.finished = true;
+    state.paused = true;
+    const m = state.mission || state.bkkRun.mission;
+    const res = state.bkkRun.result();
+    let extra = `<p class="note">${tt("Megállók", "Stops")}: ${res.stopsDone}/${res.stopsTotal}${res.stopsMissed ? ` · ${tt("kihagyott", "missed")}: ${res.stopsMissed}` : ""}</p>`;
+    extra = recordMissionOutcome(m, res, extra, true);
+    showMissionModal(m, mTitle(m), res.stars, scorecardHTML(res, BKK_CATS, extra));
+  }
+
+  function startStuntMission(m) {
+    if (!m || !m.waypoints || !m.waypoints.length) return;
+    setMissionEnv(m);
+    document.getElementById("endModal").style.display = "none";
+    toggleMenu(false);
+    if (state.plane) state.plane.active = false;
+    if (state.person) state.person.active = false;
+    if (state.drone) state.drone.active = false;
+    state.tram = null; state.tramBar = false; state.bkkRun = null; state.dispatch = null;
+    state.fly = null; state.tour = null; state.passenger = null; state.follow = false;
+    state.followIdx = -1; state.followCarIdx = -1; state.followShipIdx = -1;
+    state.map = false; state.mapPin = null;
+    state.finished = false; state.paused = false; state.panel = false;
+    state.messages = [];
+
+    const vehIdx = Math.max(0, PLAYER_VEHICLES.findIndex(v => v.id === m.vehId));
+    const sp = { ...(m.startPos || m.waypoints[0]) };
+    const gy = carSurf(sp.x, sp.n, demAt(sp.x, sp.n)).y;
+    const pushOut = solids.push(sp.x, sp.n, gy, 0.9, 1.5);
+    if (pushOut && pushOut.hit) { sp.x = pushOut.x; sp.n = pushOut.n; }
+    const wp0 = m.waypoints[0];
+    const yaw0 = Math.atan2(wp0.x - sp.x, wp0.n - sp.n);
+    const car = makeCar(sp.x, sp.n, yaw0, gy, vehIdx);
+    car.camYaw = yaw0;
+    state.car = car;
+    state.yaw = 0; state.pitch = 0; state.zoom = 1;
+
+    const resolved = m.waypoints.map(w => ({
+      name: w.name,
+      x: w.x,
+      n: w.n,
+      y: carSurf(w.x, w.n, demAt(w.x, w.n)).y
+    }));
+    state.mission = m;
+    state.stuntRun = new StuntRunScore(m, resolved);
+    state.messages = state.messages || [];
+    state.messages.push({
+      t: 8, tone: "good",
+      text: tt(`${mTitle(m)}: Kövesd a cián kapukat · Space: ugratás!`, `${mTitle(m)}: Hit every cyan gate · Space: bunny-hop!`)
+    });
+  }
+
+  const STUNT_GATE_BUF = { V: new FBuf(4096), C: new FBuf(4096) };
+
+  /** Build glowing 3D checkpoint arch + rotating beacon for active stunt runs into zero-alloc FBuf. */
+  function buildStuntGatesMesh(run, car, nowSec) {
+    const V = STUNT_GATE_BUF.V.reset(), C = STUNT_GATE_BUF.C.reset();
+    const tri = (ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b) => {
+      V.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+      C.push(r, g, b, r, g, b, r, g, b);
+    };
+    const box = (cx, y0, cz, ux, uz, rx, rz, hw, hh, hd, r, g, b) => {
+      const y1 = y0 + hh;
+      const p00 = [cx - rx * hw - ux * hd, cz - rz * hw - uz * hd];
+      const p10 = [cx + rx * hw - ux * hd, cz + rz * hw - uz * hd];
+      const p11 = [cx + rx * hw + ux * hd, cz + rz * hw + uz * hd];
+      const p01 = [cx - rx * hw + ux * hd, cz - rz * hw + uz * hd];
+      const quad = (x0, ay, z0, x1, by, z1, x2, cy, z2, x3, dy, z3, k) => {
+        tri(x0, ay, z0, x1, by, z1, x2, cy, z2, r * k, g * k, b * k);
+        tri(x0, ay, z0, x2, cy, z2, x3, dy, z3, r * k, g * k, b * k);
+      };
+      quad(p00[0], y0, p00[1], p10[0], y0, p10[1], p10[0], y1, p10[1], p00[0], y1, p00[1], 1.0);
+      quad(p10[0], y0, p10[1], p11[0], y0, p11[1], p11[0], y1, p11[1], p10[0], y1, p10[1], 0.85);
+      quad(p11[0], y0, p11[1], p01[0], y0, p01[1], p01[0], y1, p01[1], p11[0], y1, p11[1], 0.92);
+      quad(p01[0], y0, p01[1], p00[0], y0, p00[1], p00[0], y1, p00[1], p01[0], y1, p01[1], 0.78);
+      quad(p00[0], y1, p00[1], p10[0], y1, p10[1], p11[0], y1, p11[1], p01[0], y1, p01[1], 1.15);
+    };
+
+    const wp = run.currentWaypoint();
+    if (wp) {
+      const prev = run.idx > 0 ? run.waypoints[run.idx - 1] : { x: car.x, n: car.n };
+      let dx = wp.x - prev.x, dz = -(wp.n - prev.n);
+      let L = Math.hypot(dx, dz);
+      if (L < 1) { dx = Math.sin(car.yaw || 0); dz = -Math.cos(car.yaw || 0); L = 1; }
+      const ux = dx / L, uz = dz / L, rx = -uz, rz = ux;
+      const y = wp.y != null ? wp.y : demAt(wp.x, wp.n);
+      const cz = -wp.n;
+      const halfSpan = 4.6, pillarH = 6.2;
+      // Neon cyan left & right pillars + gold/cyan arch header + street threshold strip
+      box(wp.x - rx * halfSpan, y, cz - rz * halfSpan, ux, uz, rx, rz, 0.28, pillarH, 0.28, 0.10, 0.96, 1.00);
+      box(wp.x + rx * halfSpan, y, cz + rz * halfSpan, ux, uz, rx, rz, 0.28, pillarH, 0.28, 0.10, 0.96, 1.00);
+      box(wp.x, y + pillarH, cz, ux, uz, rx, rz, halfSpan + 0.35, 0.55, 0.32, 1.05, 0.88, 0.18);
+      box(wp.x, y + pillarH - 0.15, cz, ux, uz, rx, rz, halfSpan - 0.25, 0.18, 0.36, 0.18, 1.05, 1.00);
+      box(wp.x, y + 0.02, cz, ux, uz, rx, rz, halfSpan - 0.3, 0.08, 0.35, 1.05, 0.86, 0.18);
+
+      // Rotating 3D octahedron beacon above arch
+      const by = y + pillarH + 2.2 + Math.sin(nowSec * 3.4) * 0.6;
+      const ang = nowSec * 2.2;
+      const rad = 1.05, bh = 1.45;
+      const corners = [0, 1, 2, 3].map(i => {
+        const a = ang + i * Math.PI * 0.5;
+        return [wp.x + Math.cos(a) * rad, cz + Math.sin(a) * rad];
+      });
+      for (let i = 0; i < 4; i++) {
+        const c0 = corners[i], c1 = corners[(i + 1) & 3];
+        const k = 0.82 + 0.25 * (i % 2);
+        tri(wp.x, by + bh, cz, c0[0], by, c0[1], c1[0], by, c1[1], 1.1 * k, 0.92 * k, 0.18 * k);
+        tri(wp.x, by - bh, cz, c1[0], by, c1[1], c0[0], by, c0[1], 0.15 * k, 0.95 * k, 1.05 * k);
+      }
+    }
+
+    const wpNext = run.idx + 1 < run.waypoints.length ? run.waypoints[run.idx + 1] : null;
+    if (wpNext) {
+      const ny = wpNext.y != null ? wpNext.y : demAt(wpNext.x, wpNext.n);
+      box(wpNext.x, ny, -wpNext.n, 0, -1, 1, 0, 0.26, 11.5, 0.26, 0.16, 0.68, 0.92);
+    }
+
+    return { verts: V.view(), cols: C.view(), count: V.length / 3 };
+  }
+
+  function finishStuntMission() {
+    if (!state.stuntRun || state.finished) return;
+    state.finished = true;
+    state.paused = true;
+    const m = state.mission || state.stuntRun.mission;
+    const res = state.stuntRun.result();
+    let extra = `<p class="note">${tt("Kapuk", "Gates")}: ${res.gatesHit}/${res.gatesTotal} · ${tt("Ugratások", "Jumps")}: ${res.jumps} (+${res.stuntPts} pt)${res.wipeouts ? ` · ${tt("Esések", "Wipeouts")}: ${res.wipeouts}` : ""}</p>`;
+    extra = recordMissionOutcome(m, res, extra, true);
+    showMissionModal(m, mTitle(m), res.stars, scorecardHTML(res, STUNT_CATS, extra));
+  }
   // ---- the dispatcher game (Forgalmi szolgálat). On a single-track line you
   // decide, section by section, which direction goes next (click it on the
   // board). A unit fails and a train runs late, the same in both worlds: the
@@ -4030,14 +4361,10 @@ export async function boot(assets) {
   // total lateness against the shadow's.
   function startDispatch(m) {
     if (!traffic.single || !traffic.single.length) { console.warn("no single track here"); return; }
-    const setIn = (id, v) => {
-      const el = document.getElementById(id);
-      if (el) { el.value = v; el.dispatchEvent(new Event("input")); }
-    };
-    setIn("daySlider", m.day); setIn("timeSlider", m.hour);
-    if (window.__setWeather) window.__setWeather(m.wx);
+    setMissionEnv(m);
     document.getElementById("endModal").style.display = "none";
-    state.mission = m; state.run = null; state.finished = false; state.messages = [];
+    state.mission = m; state.run = null; state.bkkRun = null; state.stuntRun = null;
+    state.finished = false; state.messages = [];
     const t0 = state.hour * 3600;
     let seed = [...m.id].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
     const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
@@ -4088,51 +4415,28 @@ export async function boot(assets) {
     const m = D.m;
     let extra = `<p class="note">${tt("Vonatok várakozása piros jelzőnél", "Trains waiting at red")}: <b>${tt("te", "you")} ${mine.toFixed(0)} min</b> · ${tt("automatika", "automatic")} ${auto.toFixed(0)} min<br>
       késés az indulásoknál: te ${(traffic.late.sum / 60).toFixed(0)} · automatika ${(D.shadow.late.sum / 60).toFixed(0)} perc · ${traffic.late.n} indulás</p>`;
-    const prefs = loadPrefs();
-    prefs.missions = prefs.missions || {};
-    const old = prefs.missions[m.id];
-    const before = totalStars(prefs);
-    if (!old || total > old.total) {
-      prefs.missions[m.id] = { stars: Math.max(stars, old ? old.stars : 0), total };
-      savePrefs(prefs);
-      extra += `<p class="note good">${old ? tt(`Új egyéni csúcs (előtte ${old.total}%)`, `New personal best (was ${old.total}%)`) : tt("Első teljesítés", "First completion")}</p>`;
-    }
-    const t = TIERS.find(t => t.need > before && t.need <= totalStars(prefs));
-    if (t) extra += `<p class="note good">${tt("Új fokozat", "New grade")}: <b>${tierName(t)}</b></p>`;
-    document.getElementById("endTitle").textContent = mTitle(m);
-    document.getElementById("endStars").innerHTML = starStr(stars);
-    document.getElementById("endStats").innerHTML = `<div class="tot">${total}%</div>${extra}`;
-    document.getElementById("endModal").style.display = "block";
-    document.getElementById("endRestart").onclick = () => startMission(m);
-    document.getElementById("endMenu").onclick = () => {
-      document.getElementById("endModal").style.display = "none";
-      toggleMenu(true); showMissions();
-    };
+    extra = recordMissionOutcome(m, { total, stars }, extra, true);
+    showMissionModal(m, mTitle(m), stars, `<div class="tot">${total}%</div>${extra}`);
   }
   // A mission: its line (reloading onto it if need be), time, day and
   // weather, then the run from its stop, driven by hand.
   function startMission(m) {
     const line = new URLSearchParams(location.search).get("line") || "line70";
-    if (m.line !== line) { location.search = `?line=${m.line}&mission=${m.id}`; return; }
+    if (m.line && m.line !== line) { location.search = `?line=${m.line}&mission=${m.id}`; return; }
     if (m.type === "dispatch") { startDispatch(m); return; }
-    state.dispatch = null;
+    if (m.type === "bkk") { startBkkMission(m); return; }
+    if (m.type === "stunt") { startStuntMission(m); return; }
+    state.dispatch = null; state.bkkRun = null; state.stuntRun = null;
     const a = routeData.stops.find(x => x.name === m.from), b = routeData.stops.find(x => x.name === m.to);
     if (!a || !b) { console.warn("mission stops not on this line", m); return; }
-    const setIn = (id, v) => {
-      const el = document.getElementById(id);
-      if (el) { el.value = v; el.dispatchEvent(new Event("input")); }
-    };
-    setIn("daySlider", m.day);
-    setIn("timeSlider", m.hour);
-    const wc = document.getElementById("wxChange");
-    if (wc && wc.checked) { wc.checked = false; state.wxChanging = false; }
+    setMissionEnv(m);
     selMode.value = "manual";
     startRun(b.km > a.km ? 1 : -1, a.km, m.scenario, "custom", { mission: m });
-    if (window.__setWeather) window.__setWeather(m.wx);
-    const ws = document.getElementById("wxSit"); if (ws) ws.value = m.wx;
     driver.auto = false; state.manual = true;
     state.messages.push({ text: tt(`${m.title}: ${m.from} → ${m.to}. Te vezetsz — W vontat, S fékez.`, `${mTitle(m)}: ${m.from} → ${m.to}. You drive — W power, S brake.`), t: 9, tone: "" });
   }
+  window.__startMission = startMission;
+  window.__BKK_MISSIONS = BKK_MISSIONS;
   const missionsEl = document.getElementById("missions");
   function showMissions() {
     renderMissions(missionsEl, loadPrefs(), m => { missionsEl.classList.remove("on"); startMission(m); });
@@ -4152,7 +4456,7 @@ export async function boot(assets) {
   }
   {
     const want = new URLSearchParams(location.search).get("mission");
-    const m = want && (want.startsWith("daily-") ? dailyMission() : [...MISSIONS, ...DISPATCH].find(x => x.id === want));
+    const m = want && (want.startsWith("daily-") ? dailyMission() : [...MISSIONS, ...DISPATCH, ...BKK_MISSIONS].find(x => x.id === want));
     if (m) setTimeout(() => startMission(m), 0);
   }
 
@@ -4212,6 +4516,8 @@ export async function boot(assets) {
     document.getElementById("endModal").style.display = "none";
     // (out of the dispatcher game: its orders and disruptions go with it)
     state.dispatch = null;
+    state.bkkRun = null;
+    state.stuntRun = null;
     traffic.breakdown = null; traffic.delayed = new Map(); traffic.late = { sum: 0, n: 0 };
     if (traffic.single) traffic.prefer = traffic.single.map(() => 0);
     // what you drive depends on what you are running (a mission may say)
@@ -4400,8 +4706,9 @@ export async function boot(assets) {
 
   // ---- loop
   let last = performance.now(), fps = 60, acc = 0;
-  function frame(now, byHand) {
+  function frame(now, byHand, simOnly = false) {
     if (gl.isContextLost()) return;
+    if (!byHand && now - last < 15.5) { requestAnimationFrame(frame); return; }
     const jsT0 = performance.now();
     // Clamped at zero as well as at the top: a timestamp that goes backwards
     // — a clock adjustment, a tab resuming, a hand-driven tick — would give a
@@ -5036,12 +5343,41 @@ export async function boot(assets) {
         if (car.wreck > 0) { car.wreck -= dtReal; car.v *= Math.max(0, 1 - dtReal * 3); }
         else stepCar(car, keys, dtReal, (x, y) => carSurf(x, y, car.groundY ?? car.y), solids);
         carWorld(car);
+        if (state.stuntRun && !state.finished) {
+          const ev = state.stuntRun.recordStep(dtReal, car);
+          if (ev) {
+            const SFX = `${window.DATA_BASE || "data/"}audio/sfx/`;
+            state.messages = state.messages || [];
+            if (ev.type === "gate") {
+              sound.playSfx("sfx_gate", SFX + "station_bell.mp3", 0.58, 1.32, 250);
+              state.messages.push({
+                t: 3.2, tone: "good",
+                text: tt(`🏁 Kapu ${ev.idx}/${ev.total}: ${ev.wp.name} (+5 mp)`, `🏁 Gate ${ev.idx}/${ev.total}: ${ev.wp.name} (+5 s)`)
+              });
+              for (let i = 0; i < 14; i++) {
+                vfx.spawn(2, ev.wp.x + (Math.random() - 0.5) * 4, (ev.wp.y || car.y) + 1.5, -ev.wp.n + (Math.random() - 0.5) * 4,
+                  (Math.random() - 0.5) * 6, 4 + Math.random() * 5, (Math.random() - 0.5) * 6, 0.35, 0.08, 0.45, 2900, 0);
+              }
+            } else if (ev.type === "jump") {
+              sound.playSfx("sfx_jump", SFX + "station_bell.mp3", 0.42, 1.58, 350);
+              state.messages.push({
+                t: 2.4, tone: "good",
+                text: tt(`⚡ UGRATÁS! +${ev.pts} pt (${ev.air.toFixed(2)} mp)`, `⚡ AIR TIME! +${ev.pts} pts (${ev.air.toFixed(2)} s)`)
+              });
+            } else if (ev.type === "finished") {
+              sound.playSfx("sfx_gate_win", SFX + "station_bell.mp3", 0.65, 1.45, 500);
+              finishStuntMission();
+            } else if (ev.type === "timeout") {
+              finishStuntMission();
+            }
+          }
+        }
       }
       const veh = PLAYER_VEHICLES[car.vehIdx || 0] || PLAYER_VEHICLES[0];
       const fx = Math.sin(car.yaw), fz = -Math.cos(car.yaw);
       if (car.cockpit) {
         camEye = [car.x + fx * 0.2 - fz * 0.35, car.y + (veh.camHeight || 1.25), -car.n + fz * 0.2 + fx * 0.35];
-        const yawL = car.yaw + (state.yaw || 0) * 0.0;
+        const yawL = car.yaw + (state.yaw || 0);
         fwd = norm([Math.sin(yawL), (state.pitch || 0) - 0.05 + Math.sin(car.pitch), -Math.cos(yawL)]);
       } else {
         // Smoothly damped chase camera without snapping
@@ -5223,6 +5559,7 @@ export async function boot(assets) {
         if (nx) { T.dep = nx.dep; age = tNow - T.dep; } else { state.tram = null; }
       }
       if (state.tram) {
+        const prevV = T.v != null ? T.v : 0;
         let front;
         if (T.manual) {
           if (T.s == null) T.s = trams.sAt(r, Math.max(0, age));
@@ -5271,7 +5608,54 @@ export async function boot(assets) {
           }
         }
 
-        const q = trams.at(r, Math.max(0.5, front - (T.out ? 22 : 0.6)));   // (outside: look at its middle)
+        if (state.bkkRun && !state.paused && !state.finished) {
+          const SFX = `${window.DATA_BASE || "data/"}audio/sfx/`;
+          const bStop = state.bkkRun.currentStop();
+          if (bStop && !bStop.chimePlayed) {
+            const dToStop = bStop.s - front;
+            if (dToStop <= (r.mode === "metro" ? 185 : 95) && dToStop > -10) {
+              bStop.chimePlayed = true;
+              sound.playSfx("sfx_bkk_bell", SFX + "station_bell.mp3", 0.54, 1.0, 3000);
+              state.messages = state.messages || [];
+              state.messages.push({
+                t: 4.5, tone: "",
+                text: tt(`🔔 Következő megálló: ${bStop.name}`, `🔔 Next stop: ${bStop.name}`)
+              });
+            }
+          }
+          const ev = state.bkkRun.recordStep(dtReal, {
+            s: front, v: T.v || 0, prevV, doors: !!T.doors, throttle: T.throttle || 0
+          });
+          if (ev) {
+            state.messages = state.messages || [];
+            if (ev.type === "dwell_done") {
+              sound.playSfx("sfx_bkk_ok", SFX + "station_bell.mp3", 0.48, 1.28, 800);
+              state.messages.push({
+                t: 4.0, tone: "good",
+                text: tt(
+                  `✓ Utascsere kész (${ev.alignErr.toFixed(1)} m) · E: ajtózárás`,
+                  `✓ Boarding complete (${ev.alignErr.toFixed(1)} m) · E: close doors`
+                )
+              });
+            } else if (ev.type === "missed") {
+              state.messages.push({
+                t: 4.5, tone: "bad",
+                text: tt(`⚠ Kihagyott megálló: ${ev.stop.name}`, `⚠ Missed stop: ${ev.stop.name}`)
+              });
+            } else if (ev.type === "finished") {
+              sound.playSfx("sfx_bkk_fin", SFX + "station_bell.mp3", 0.60, 1.38, 600);
+              finishBkkMission();
+            }
+          }
+        }
+
+        const isRoadT = r.mode === "bus" || r.mode === "trolley";
+        const isArticRoad = isRoadT && r.model && r.model[0] === 2;
+        const laneShift = isRoadT ? -1.85 : 0;
+        const visLen = isRoadT ? (isArticRoad ? 17.5 : 12.0)
+          : ((r.model?.[0] || 2) * (r.model?.[1] || 12) + Math.max(0, (r.model?.[0] || 2) - 1) * (r.model?.[2] || 0.3));
+        const q = trams.at(r, Math.max(0.5, front - (T.out ? visLen * 0.48 : 0.9)));
+        const latX = (-q.fn) * laneShift, latN = q.fx * laneShift;
         const at = norm([q.fx, 0, -q.fn]);
         const yaw0 = Math.atan2(at[0], -at[2]) + (state.yaw || 0);
         const pitch = Math.max(-1.3, Math.min(1.3, state.pitch || 0));
@@ -5294,28 +5678,35 @@ export async function boot(assets) {
             fwd = norm([Math.sin(yaw0) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw0) * Math.cos(pitch)]);
           }
         } else if (T.out) {
-          const tgt = [q.x, q.y + 1.8, -q.n];
-          for (let dist = 38 / dolly; dist > 7; dist *= 0.8) {
-            camEye = add(tgt, [-Math.sin(yaw0) * Math.cos(pitch) * dist, 9 / dolly + Math.sin(pitch) * dist, Math.cos(yaw0) * Math.cos(pitch) * dist]);
+          const tgt = [q.x + latX, q.y + (isRoadT ? 1.65 : 1.9), -(q.n + latN)];
+          const baseDist = isRoadT ? (isArticRoad ? 19.0 : 15.0) : Math.min(34, Math.max(20, visLen * 0.58));
+          const baseH = isRoadT ? 4.0 : 6.8;
+          for (let dist = baseDist / dolly; dist > 4.8; dist *= 0.8) {
+            camEye = add(tgt, [-Math.sin(yaw0) * Math.cos(pitch) * dist, baseH / dolly + Math.sin(pitch) * dist, Math.cos(yaw0) * Math.cos(pitch) * dist]);
             camEye[1] = Math.max(camEye[1], demAt(camEye[0], -camEye[2]) + 1.5);
             if (!solids.at(camEye[0], camEye[1], -camEye[2])) break;
           }
           fwd = norm(sub(tgt, camEye));
         } else {
-          camEye = [q.x + q.fx * 0.9, q.y + 2.48, -(q.n + q.fn * 0.9)];
+          camEye = [q.x + latX + q.fx * 0.6, q.y + (isRoadT ? 2.25 : 2.48), -(q.n + latN + q.fn * 0.6)];
           fwd = norm([Math.sin(yaw0) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw0) * Math.cos(pitch)]);
         }
 
-        // next stop determination
-        const stops = r.stopList || [];
-        let next = null;
-        for (const st of stops) {
-          if (st.s >= front - 15) {
-            next = { name: st.name, dist: Math.max(0, st.s - front) };
-            break;
+        // next stop determination (target BKK mission stop when a shift is active)
+        const bCur = state.bkkRun ? state.bkkRun.currentStop() : null;
+        if (bCur) {
+          T.nextStop = { name: bCur.name, dist: bCur.s - front };
+        } else {
+          const stops = r.stopList || [];
+          let next = null;
+          for (const st of stops) {
+            if (st.s >= front - 15) {
+              next = { name: st.name, dist: Math.max(0, st.s - front) };
+              break;
+            }
           }
+          T.nextStop = next || (stops.length ? { name: stops[stops.length - 1].name, dist: 0 } : null);
         }
-        T.nextStop = next || (stops.length ? { name: stops[stops.length - 1].name, dist: 0 } : null);
       }
     }
     // ---- Follow Road Vehicle / Bus Mode
@@ -5403,8 +5794,8 @@ export async function boot(assets) {
     }
     state.camXZ = [camEye[0], -camEye[2]];
     if (city) city.update(camEye[0], -camEye[2]);
-    if (streetBits && state.show.roads) streetBits.update(camEye[0], -camEye[2], state.lite ? 500 : 1300, colouredVao, freeVao);
-    if (streams) streams.update(camEye[0], -camEye[2], state.lite ? 1100 : 2400, colouredVao, freeVao);
+    if (streetBits && state.show.roads) streetBits.update(camEye[0], -camEye[2], state.lite ? 500 : (IS_SAFARI ? 800 : 1300), colouredVao, freeVao);
+    if (streams) streams.update(camEye[0], -camEye[2], state.lite ? 1100 : (IS_SAFARI ? 1500 : 2400), colouredVao, freeVao);
     state.camY = camEye[1];
 
     // Authentic Budapest street / square name plaque determination
@@ -5570,13 +5961,16 @@ export async function boot(assets) {
     const hazeMul = state.fog;
     const right = norm(cross(fwd, [0, 1, 0]));
     const inMetroNow = !!(state.tram && trams && trams.routes[state.tram.ri]?.mode === "metro");
+    if (simOnly) return;
 
     // build the moving geometry once per frame, then draw it in both passes
     if (inMetroNow) {
       const night = Math.max(0, Math.min(1, (0.10 - sp.alt) / 0.20));
       state.night = night;
-      if (trams && city) upload(tramDyn, trams.build(state.hour * 3600, camEye[0], -camEye[2], state.lite ? 1400 : 3000, night, state.tram));
+      const fInstMetro = fleetModels ? fleetModels.models.map(() => []) : null;
+      if (trams && city) upload(tramDyn, trams.build(state.hour * 3600, camEye[0], -camEye[2], state.lite ? 1400 : 3000, night, state.tram, fleetModels ? fleetModels.models : null, fInstMetro));
       else tramDyn.count = 0;
+      if (fleetModels && fInstMetro) uploadModelPack(fleetModels, fInstMetro);
     } else {
       const occ0 = traffic.occupied(1), occU0 = traffic.occupied(-1);
       // the lamps show what the trains obey: traffic.signalAspectAt
@@ -5608,12 +6002,11 @@ export async function boot(assets) {
       }
       const carSpec = state.car && state.car.active ? (PLAYER_VEHICLES[state.car.vehIdx || 0] || PLAYER_VEHICLES[0]) : null;
       const carProc = !!(state.car && state.car.active && !state.car.cockpit && (!carModels || (carSpec && carSpec.procedural)));
-      upload(airDyn, buildAircraft(air, state.plane, carProc ? state.car : null, knockedProps));
+      const pBike3D = !!(fleetModels && carProc && state.car && !state.car.bail && carSpec && (carSpec.kind === "bike" || carSpec.kind === "scooter"));
+      upload(airDyn, buildAircraft(air, state.plane, carProc ? state.car : null, knockedProps, pBike3D));
       if (dobogo && Math.hypot(dobogo.xy[0] - camEye[0], dobogo.xy[1] + camEye[2]) < 9000)
         upload(heartDyn, buildHeart(dobogo.xy[0], dobogo.ele + 34, -dobogo.xy[1], performance.now() * 0.001));
       else heartDyn.count = 0;
-      if (trams && city) upload(tramDyn, trams.build(state.hour * 3600, camEye[0], -camEye[2], state.lite ? 1400 : 3000, night, state.tram));
-      else tramDyn.count = 0;
       // (the lamps change every few seconds: rebuilt every 6th frame; on a
       // phone the walkers every 2nd, and fewer of them, nearer)
       const fN = state.frameN || 0;
@@ -5627,17 +6020,15 @@ export async function boot(assets) {
       if (kisvasut && Math.hypot(kisvasut.pts[0][0] - camEye[0], kisvasut.pts[0][1] + camEye[2]) < 16000)
         upload(kisDyn, kisvasut.train(state.hour * 3600));
       else kisDyn.count = 0;
-      if (state.person && state.person.active && !state.person.firstPerson) {
+      if (state.car && state.car.active && state.stuntRun && !state.stuntRun.finished) {
+        upload(heroDyn, buildStuntGatesMesh(state.stuntRun, state.car, performance.now() * 0.001));
+      } else if (state.person && state.person.active && !state.person.firstPerson) {
         if (!people3d || !people3d.people || !people3d.people.length) {
           upload(heroDyn, buildHeroMesh(state.person));
         } else {
           heroDyn.count = 0;
         }
       } else heroDyn.count = 0;
-      upload(trainDyn, buildTrains(aiWrecks.length ? { trains: traffic.trains.concat(aiWrecks.map(a => a.t)) } : traffic, routeData.track_down,
-        routeData.track_up,
-        insideTrain ? playerTrain : null,
-        night, seated, trainSide));
       // The higher the camera, the further the cars have to go on. At rail
       // level 560 m is past the point of seeing them; from the free camera at
       // two hundred metres they were stopping in a visible circle.
@@ -5649,21 +6040,56 @@ export async function boot(assets) {
         const snowy = !!(state.wx && state.wx.precip.kind === 2) || (state.wx && state.wx.snow > 0.3);
         const rtm = state.show.roads
           ? buildRoadTraffic(roadTraffic, camEye[0], -camEye[2], demAt, state.night || 0, reach, roadSurface,
-            carModels ? carModels.models : null, snowy)
-          : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0 };
+            carModels ? carModels.models : null, snowy, fleetModels ? fleetModels.models : null)
+          : { verts: new Float32Array(0), cols: new Float32Array(0), count: 0, fleetInst: fleetModels ? fleetModels.models.map(() => []) : null };
         upload(carDyn, rtm);
-        // your own car is one of the pack's models from PLAYER_VEHICLES (unless procedural transit/micromobility)
-        if (carModels && state.car && state.car.active && !state.car.cockpit) {
+        const fInst = rtm.fleetInst || (fleetModels ? fleetModels.models.map(() => []) : null);
+        // Player car / CEE Fleet Car / 3D MOL Bubi / 3D TIER e-scooter
+        if (state.car && state.car.active && !state.car.cockpit) {
           const veh = PLAYER_VEHICLES[state.car.vehIdx || 0] || PLAYER_VEHICLES[0];
-          const mi = veh.procedural ? -1 : carModels.models.findIndex(m => m.name === veh.model);
-          if (mi >= 0) {
-            const inst = rtm.inst || (rtm.inst = carModels.models.map(() => []));
-            const c = state.car, m = carModels.models[mi];
-            const skin = (m.skins && m.skins.length) ? (m.skins[veh.skin % m.skins.length] ?? m.skins[0]) : 0;
-            inst[mi].push(c.x, c.y + 0.05, -c.n, c.yaw, veh.len || 4.1, skin, 0, 0);
+          const c = state.car;
+          if (veh.fleetModel && fleetModels && fInst) {
+            const fi = fleetModels.models.findIndex(m => m.name === veh.fleetModel);
+            if (fi >= 0) {
+              const fm = fleetModels.models[fi];
+              const skin = fm.skins[veh.fleetSkin ?? 0] ?? fm.skins[0];
+              if (veh.kind === "bus_artic") {
+                const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
+                const tYaw = c.trailerYaw != null ? c.trailerYaw : c.yaw;
+                const tsy = Math.sin(tYaw), tcy = Math.cos(tYaw);
+                const pivX = c.x - sy * 1.9, pivZ = -c.n + cy * 1.9;
+                fInst[fi].push(c.x + sy * 3.6, c.y + 0.05, -c.n - cy * 3.6, c.yaw, 9.8, skin, 0, 0);
+                fInst[fi].push(pivX - tsy * 3.9, c.y + 0.05, pivZ + tcy * 3.9, tYaw, 8.4, skin, 0, 0);
+              } else {
+                fInst[fi].push(c.x, c.y + 0.05, -c.n, c.yaw, veh.len || 4.3, skin, 0, 0);
+              }
+            }
+          } else if (carModels && !veh.procedural) {
+            const mi = carModels.models.findIndex(m => m.name === veh.model);
+            if (mi >= 0) {
+              const inst = rtm.inst || (rtm.inst = carModels.models.map(() => []));
+              const m = carModels.models[mi];
+              const skin = (m.skins && m.skins.length) ? (m.skins[veh.skin % m.skins.length] ?? m.skins[0]) : 0;
+              inst[mi].push(c.x, c.y + 0.05, -c.n, c.yaw, veh.len || 4.1, skin, 0, 0);
+            }
+          } else if (pBike3D && fleetModels && fInst) {
+            const fi = fleetModels.models.findIndex(m => m.name === (veh.kind === "bike" ? "bubi_bike" : "escooter"));
+            if (fi >= 0) {
+              const fm = fleetModels.models[fi];
+              const skin = veh.kind === "bike" ? fm.skins[0] : (fm.skins[1] ?? fm.skins[0]);
+              fInst[fi].push(c.x, c.y + 0.04, -c.n, c.yaw, veh.len || (veh.kind === "bike" ? 1.85 : 1.25), skin, 0, 0);
+            }
           }
         }
-        uploadModelInstances(rtm.inst);
+        upload(shipDyn, buildRiverTraffic(riverTraffic, camEye[0], -camEye[2],
+          waterAt(-camEye[2]), state.night || 0, fleetModels ? fleetModels.models : null, fInst));
+        upload(trainDyn, buildTrains(aiWrecks.length ? { trains: traffic.trains.concat(aiWrecks.map(a => a.t)) } : traffic, routeData.track_down,
+          routeData.track_up, insideTrain ? playerTrain : null, night, seated, trainSide,
+          fleetModels ? fleetModels.models : null, fInst));
+        if (trams && city) upload(tramDyn, trams.build(state.hour * 3600, camEye[0], -camEye[2], state.lite ? 1400 : 3000, night, state.tram, fleetModels ? fleetModels.models : null, fInst));
+        else tramDyn.count = 0;
+        uploadModelPack(carModels, rtm.inst);
+        uploadModelPack(fleetModels, fInst);
       }
       // people on the platforms; rebuilt rarely, since only the hour matters
       if (!state.pplHour || Math.abs(state.pplHour - state.hour) > 0.25) {
@@ -5696,8 +6122,6 @@ export async function boot(assets) {
         near.forEach(([l], i) => { slArr[i * 3] = l[0]; slArr[i * 3 + 1] = l[1]; slArr[i * 3 + 2] = -l[2]; });
         slN = near.length;
       }
-      upload(shipDyn, buildRiverTraffic(riverTraffic, camEye[0], -camEye[2],
-        waterAt(-camEye[2]), state.night || 0));
       upload(xingDyn, buildCrossings(
         routeData.crossings.filter(x => Math.abs(x.m - driver.m) < 2600),
         routeData.track_down, demAt, traffic.trains));
@@ -5709,6 +6133,8 @@ export async function boot(assets) {
       const shdOn = !opts.reflect && !inMetro && !!(shadowMap && shadowMap.active);
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, shdOn ? shadowMap.tex : dummyTex);
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, (shdOn && shadowMap.farActive && shadowMap.texFar) ? shadowMap.texFar : dummyTex);
       gl.activeTexture(gl.TEXTURE0);
       gl.clearColor(inMetro ? 0.02 : pal.horizon[0], inMetro ? 0.024 : pal.horizon[1], inMetro ? 0.03 : pal.horizon[2], 1);
       gl.clearDepth(1.0);
@@ -5749,6 +6175,11 @@ export async function boot(assets) {
         if (tramDyn.count) {
           gl.bindVertexArray(tramDyn.vao);
           gl.drawArrays(gl.TRIANGLES, 0, tramDyn.count);
+        }
+        if (fleetModels) {
+          drawModelPack(fleetModels, vp, camEye, [0.22, 0.88, 0.42],
+            { sun: [0.85, 0.83, 0.80], zenith: [0.58, 0.62, 0.68], horizon: [0.025, 0.028, 0.036], fog: 0.0085 },
+            0.55, { reflect: false, noShadow: true, wet: 0, decks, cloudT: state.wxT, cloudShadow: 0.0 });
         }
         return;
       }
@@ -5793,6 +6224,8 @@ export async function boot(assets) {
       // terrain rings
       if (state.show.terrain) {
         gl.useProgram(pTer.p);
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(4.0, 8.0);
         gl.uniformMatrix4fv(pTer.u.uVP, false, vp);
         gl.uniform1f(pTer.u.uClipBelow, refl);
         gl.uniform2f(pTer.u.uWaterAB, WA + (state.danube || 0), WB);
@@ -5852,6 +6285,7 @@ export async function boot(assets) {
           gl.bindVertexArray(r.mesh.vao);
           gl.drawElements(gl.TRIANGLES, r.mesh.count, r.mesh.type, 0);
         }
+        gl.disable(gl.POLYGON_OFFSET_FILL);
       }
 
       // track
@@ -5880,26 +6314,34 @@ export async function boot(assets) {
         gl.enable(gl.POLYGON_OFFSET_FILL);
         if (pTrk.u.uSeason) gl.uniform4fv(pTrk.u.uSeason, season4);
         if (pTrk.u.uGround) gl.uniform1f(pTrk.u.uGround, 1);
-        gl.polygonOffset(-1.0, -2.0);
+        gl.polygonOffset(2.0, 4.0);
         if (city) city.each(m => {
           if (m.parks && m.parks.count) {
             gl.bindVertexArray(m.parks.vao); gl.drawArrays(gl.TRIANGLES, 0, m.parks.count);
           }
         });
-        gl.polygonOffset(-2.0, -4.0);
+        gl.polygonOffset(1.5, 3.0);
         gl.bindVertexArray(corridor.vao);
         gl.drawArrays(gl.TRIANGLES, 0, corridor.count);
         if (streams) {                 // (under the roads: a road over a ditch wins)
-          gl.polygonOffset(-6.0, -12.0);
+          gl.polygonOffset(1.0, 2.0);
           streams.each(m => { gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.count); });
-          gl.polygonOffset(-2.0, -4.0);
+          gl.polygonOffset(1.5, 3.0);
         }
         if (pTrk.u.uGround) gl.uniform1f(pTrk.u.uGround, 0);
-        if (state.show.roads) {
-          gl.polygonOffset(-9.0, -18.0);
+        if (state.show.roads && !opts.reflect) {
+          gl.polygonOffset(-0.4, -0.8);
           if (pTrk.u.uRoad) gl.uniform1f(pTrk.u.uRoad, state.lite ? 0 : 1);
           gl.bindVertexArray(roadMesh.vao);
-          gl.drawArrays(gl.TRIANGLES, 0, roadMesh.count);
+          if (roadCells) {
+            const rkx = Math.floor(camEye[0] / 1000), rkz = Math.floor(-camEye[2] / 1000);
+            for (const c of roadCells) {
+              if (Math.abs(c.cx - rkx) > 4 || Math.abs(c.cy - rkz) > 4) continue;
+              gl.drawArrays(gl.TRIANGLES, c.start, c.count);
+            }
+          } else {
+            gl.drawArrays(gl.TRIANGLES, 0, roadMesh.count);
+          }
           if (city) city.each(m => {
             if (m.roads && m.roads.count) {
               gl.bindVertexArray(m.roads.vao); gl.drawArrays(gl.TRIANGLES, 0, m.roads.count);
@@ -5907,12 +6349,12 @@ export async function boot(assets) {
           });
           if (pTrk.u.uRoad) gl.uniform1f(pTrk.u.uRoad, 0);
           if (streetBits) {
-            gl.polygonOffset(-2.0, -4.0);
+            gl.polygonOffset(-0.6, -1.2);
             streetBits.each(m => { gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.count); });
           }
         }
         if (yardMesh.count) {
-          gl.polygonOffset(-2.2, -4.4);
+          gl.polygonOffset(-0.7, -1.4);
           gl.bindVertexArray(yardMesh.vao);
           gl.drawArrays(gl.TRIANGLES, 0, yardMesh.count);
         }
@@ -5920,10 +6362,10 @@ export async function boot(assets) {
           gl.bindVertexArray(bufMesh.vao);
           gl.drawArrays(gl.TRIANGLES, 0, bufMesh.count);
         }
-        gl.polygonOffset(-2.6, -5.0);
+        gl.polygonOffset(-0.9, -1.8);
         gl.bindVertexArray(platMesh.vao);
         gl.drawArrays(gl.TRIANGLES, 0, platMesh.count);
-        gl.polygonOffset(-3.0, -6.0);
+        gl.polygonOffset(-1.1, -2.2);
         for (const t of [trkDown, trkUp]) {
           gl.bindVertexArray(t.vao);
           gl.drawArrays(gl.TRIANGLES, 0, t.count);
@@ -5963,7 +6405,7 @@ export async function boot(assets) {
         // The roads are drawn with a strong polygon offset (to win over the
         // ground), which at a distance put them IN FRONT of the cars on them:
         // the cars sank into the road seen from above. The cars get more.
-        if (d === carDyn) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-12.0, -26.0); }
+        if (d === carDyn) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1.4, -2.8); }
         gl.bindVertexArray(d.vao);
         gl.drawArrays(gl.TRIANGLES, 0, d.count);
         if (d === carDyn) gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -5971,9 +6413,11 @@ export async function boot(assets) {
       if (pTrk.u.uPull) gl.uniform1f(pTrk.u.uPull, 0.0);
       const mdlEnv = { wet: wetGround, decks, cloudT: state.wxT, cloudShadow, reflect: !!opts.reflect };
       drawModels(vp, camEye, sunDir, pal, lift, mdlEnv);
-      drawPeople(vp, camEye, sunDir, pal, lift, mdlEnv);
-      drawProps(vp, camEye, sunDir, pal, lift, mdlEnv);
-      drawGraffiti(vp, camEye, pal, lift);
+      if (!opts.reflect) {
+        drawPeople(vp, camEye, sunDir, pal, lift, mdlEnv);
+        drawProps(vp, camEye, sunDir, pal, lift, mdlEnv);
+        drawGraffiti(vp, camEye, pal, lift);
+      }
 
       // buildings: the real footprints first, by kilometre cell
       if (state.show.buildings && state.show.polys && polyMesh.count) {
@@ -6000,8 +6444,9 @@ export async function boot(assets) {
         setStreetLights(pTrk);
         gl.bindVertexArray(polyMesh.vao);
         const kx = Math.floor(camEye[0] / 1000), kz = Math.floor(-camEye[2] / 1000);
+        const pRad = opts.reflect ? 3 : 5;
         for (const c of polyCells) {
-          if (Math.abs(c.cx - kx) > 8 || Math.abs(c.cy - kz) > 8) continue;
+          if (Math.abs(c.cx - kx) > pRad || Math.abs(c.cy - kz) > pRad) continue;
           gl.drawArrays(gl.TRIANGLES, c.start, c.count);
         }
         if (lmMesh.count) {
@@ -6011,6 +6456,14 @@ export async function boot(assets) {
         if (hz4Mesh.count) {
           gl.bindVertexArray(hz4Mesh.vao);
           gl.drawArrays(gl.TRIANGLES, 0, hz4Mesh.count);
+        }
+        if (hz5Mesh.count) {
+          gl.bindVertexArray(hz5Mesh.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, hz5Mesh.count);
+        }
+        if (hz6Mesh.count) {
+          gl.bindVertexArray(hz6Mesh.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, hz6Mesh.count);
         }
         if (metroSurfMesh.count) {
           gl.bindVertexArray(metroSurfMesh.vao);
@@ -6207,7 +6660,7 @@ export async function boot(assets) {
       // drawn, dense; the understorey only within 100 m and with fewer
       const fp = [[16, leafR0, 1, 0], [46, leafR0, 1, 0]];
       if ((state.cityR || 3200) > 2000) fp.push([7, Math.min(leafR0, 100), 0.6, 1]);
-      const defSh = IS_SAFARI ? 1 : 2;
+      const defSh = (IS_SAFARI || IS_MAC) ? 1 : 2;
       const shadowTier = state.lite ? 0 : (state.gfx && state.gfx.shadows != null ? state.gfx.shadows : defSh);
       folO = {
         vp, eye: camEye, nearR: leafR0, sunDir, season: season4, decks,
@@ -6253,7 +6706,6 @@ export async function boot(assets) {
       // (the sky's mirror is the same flip with no translation)
       const skyR = M4.mul(skyVP, new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
       drawWorld(mVP, mEye, { reflect: true, invVP: M4.invert(mVP), skyInvVP: M4.invert(skyR) });
-      gl.flush();
     }
 
     // where the grass must not grow, and the corridor's height (grass.js)
@@ -6261,8 +6713,11 @@ export async function boot(assets) {
       const greenGround = [corridor];
       const parkMeshes = [];
       const gr = grassRadius();
-      const blocked = [roadMesh, yardMesh, platMesh, bufMesh, trkDown, trkUp, lmMesh];
+      const gkx = Math.floor(camEye[0] / 1000), gkz = Math.floor(-camEye[2] / 1000);
+      const blocked = [roadCells ? { vao: roadMesh.vao, cells: roadCells, kx: gkx, kz: gkz, rad: 1 } : roadMesh, yardMesh, platMesh, bufMesh, trkDown, trkUp, lmMesh];
       if (hz4Mesh.count) blocked.push(hz4Mesh);
+      if (hz5Mesh.count) blocked.push(hz5Mesh);
+      if (hz6Mesh.count) blocked.push(hz6Mesh);
       if (metroSurfMesh.count) blocked.push(metroSurfMesh);
       if (city) city.eachNear(camEye[0], -camEye[2], gr, m => {
         if (m.roads) blocked.push(m.roads);
@@ -6276,18 +6731,43 @@ export async function boot(assets) {
       if (streams) streams.each(m => blocked.push(m));
       grass.updateMask(camEye[0], camEye[2], greenGround, blocked, gr, parkMeshes);
     }
-    // ---- directional sun shadow depth pass
+    // ---- directional sun shadow depth pass (CSM-2: crisp near + throttled far skyline)
     if (!inMetroNow && shadowMap) {
-      const defSh = IS_SAFARI ? 1 : 2;
+      const defSh = (IS_SAFARI || IS_MAC) ? 1 : 2;
       const shTier = state.lite ? 0 : (state.gfx && state.gfx.shadows != null ? state.gfx.shadows : defSh);
-      if (shadowMap.update(camEye, fwd, sunDir, shTier)) {
+      if (shadowMap.update(camEye, fwd, sunDir, shTier, !IS_SAFARI && !IS_MAC)) {
         const sr = shadowMap.radius;
+        const farMeshes = [lmMesh, hz4Mesh, hz5Mesh, hz6Mesh, metroSurfMesh, partsMesh, shedMesh];
+        if (structMesh.count && state.show.structs) farMeshes.push(structMesh);
+        const kx = Math.floor(camEye[0] / 1000), kz = Math.floor(-camEye[2] / 1000);
+        if (shadowMap.farNeedsRender) {
+          const farTrkCasters = [...farMeshes];
+          if (city) city.eachNear(camEye[0], -camEye[2], shadowMap.farRadius, m => {
+            for (const k of ["polys", "parts", "lm"]) if (m[k] && m[k].count) farTrkCasters.push(m[k]);
+          });
+          let bldNFar = 0;
+          if (state.show.buildings && state.show.boxes) {
+            bldNFar = gatherBuildings(camEye[0], -camEye[2], shadowMap.farRadius + 80);
+            if (bldNFar > 0) {
+              gl.bindBuffer(gl.ARRAY_BUFFER, bBuf);
+              gl.bufferSubData(gl.ARRAY_BUFFER, 0, bInst, 0, bldNFar * 8);
+            }
+          }
+          shadowMap.renderFar({
+            trkMeshes: farTrkCasters,
+            polyMesh: state.show.buildings && state.show.polys ? polyMesh : null,
+            polyCells, kx, kz,
+            bldVao, bldN: bldNFar,
+            nearSize: [texNear.w, texNear.h], nearStep, texNear: texNear.tex,
+            setCraters,
+          });
+          gl.flush();
+        }
         const trkCasters = [
-          lmMesh, hz4Mesh, metroSurfMesh, partsMesh, shedMesh, trainDyn, tramDyn, carDyn,
+          ...farMeshes, trainDyn, tramDyn, carDyn,
           airDyn, shipDyn, kisDyn, lampDyn, tlDyn, sigDyn, xingDyn,
           peopleDyn, walkDyn, heroDyn
         ];
-        if (structMesh.count && state.show.structs) trkCasters.push(structMesh);
         if (streetBits) streetBits.eachNear(camEye[0], -camEye[2], sr, m => { if (m && m.count) trkCasters.push(m); });
         if (city) city.eachNear(camEye[0], -camEye[2], sr, m => {
           for (const k of ["polys", "parts", "lm", "st", "pk"]) if (m[k] && m[k].count) trkCasters.push(m[k]);
@@ -6300,19 +6780,17 @@ export async function boot(assets) {
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, bInst, 0, bldNSh * 8);
           }
         }
-        const kx = Math.floor(camEye[0] / 1000), kz = Math.floor(-camEye[2] / 1000);
         shadowMap.render({
           trkMeshes: trkCasters,
           polyMesh: state.show.buildings && state.show.polys ? polyMesh : null,
           polyCells, kx, kz,
           bldVao, bldN: bldNSh,
           nearSize: [texNear.w, texNear.h], nearStep, texNear: texNear.tex,
-          mdlSets: [carModels, propSet],
+          mdlSets: [carModels, propSet, fleetModels],
           foliage: leafR0 > 0 ? foliage : null,
           eye: camEye, sunDir, season: season4, wind: wind4, time: (performance.now() * 0.001) % 3600,
           setCraters,
         });
-        gl.flush();
       }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -6636,12 +7114,14 @@ export async function boot(assets) {
         pipe: 5.0 - (driver.bcp != null ? driver.bcp : driver.brake) * 1.6,
         hits: [],
       };
-      drawInstruments(panelCtx, panelCanvas, cabSt);
-      // keep what a click needs: the switch rects and the face they sit on
-      state.cabHits = cabSt.hits;
       state.cabFace = mesh.face;
       gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, panelTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, panelCanvas);
+      if (now - lastPanelT >= 80 || !state.cabHits) {
+        drawInstruments(panelCtx, panelCanvas, cabSt);
+        state.cabHits = cabSt.hits;
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, panelCanvas);
+        lastPanelT = now;
+      }
 
       // The world is drawn with a 1.2 m near plane so that 62 km of depth
       // still resolves. A cab interior lives inside 1.6 m of the eye and was
@@ -6906,11 +7386,85 @@ export async function boot(assets) {
     // and air outside the train, a car's cabin, music on the menu
     if (state.sound && sound.setLoop) {
       const A = `${window.DATA_BASE || "data/"}audio/amb/`;
+      const SFX = `${window.DATA_BASE || "data/"}audio/sfx/`;
       const inCar = !!(state.car && state.car.active);
       const out = !state.menu && !inCar && (state.follow || state.fly || state.tram || state.tour || (state.drone && state.drone.active));
       sound.setLoop("amb_out", A + "outdoors.m4a", out ? 0.5 * (1 - Math.min(1, (state.night || 0) * 0.7)) : 0);
       sound.setLoop("amb_car", A + "car.m4a", inCar && !state.menu ? 0.45 : 0);
       sound.setLoop("amb_menu", A + "menu.m4a", state.menu ? 0.5 : 0);
+
+      // Real T7 Metro 81-717, Surface BKK Transit, Road Engine, Horn, Doors & Impacts SFX
+      const trRoute = state.tram && trams ? trams.routes[state.tram.ri] : null;
+      const onMetro = !!(trRoute && trRoute.mode === "metro");
+      const mSpd = onMetro ? (state.tram.v || 0) : 0;
+      sound.setLoop("sfx_metro_motor", SFX + "metro_motor.mp3",
+        onMetro && !state.menu && !state.paused && mSpd > 0.35 ? Math.min(0.45, 0.14 + mSpd * 0.014) : 0,
+        0.72 + mSpd * 0.026);
+      const tramDoorsNow = !!(state.tram && state.tram.doors);
+      if (tramDoorsNow && !sound._wasTramDoors) {
+        const isRoad = trRoute && (trRoute.mode === "bus" || trRoute.mode === "trolley");
+        sound.playSfx("sfx_t_dopen", SFX + (isRoad ? "car_door.mp3" : "metro_door_open.mp3"), 0.55);
+      }
+      if (!tramDoorsNow && sound._wasTramDoors && state.tram) {
+        const isRoad = trRoute && (trRoute.mode === "bus" || trRoute.mode === "trolley");
+        sound.playSfx("sfx_t_dcls", SFX + (isRoad ? "metro_air.mp3" : "metro_door_close.mp3"), 0.52);
+      }
+      sound._wasTramDoors = tramDoorsNow;
+      if (onMetro && state.tram.brake > 0.65 && mSpd > 3.5) {
+        sound.playSfx("sfx_m_air", SFX + "metro_air.mp3", 0.38, 1.0, 1400);
+      }
+      if (onMetro && !state.menu && !state.paused && mSpd > 7.5 && state.tram.s != null) {
+        const mq = trams.at(trRoute, state.tram.s);
+        const mYaw = Math.atan2(mq.fx, mq.fn);
+        if (sound._prevMetroYaw != null) {
+          let dYaw = mYaw - sound._prevMetroYaw;
+          if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+          if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+          if (Math.abs(dYaw) > 0.012) {
+            sound.playSfx("sfx_m_flange", SFX + "metro_flange.mp3", 0.28, 0.96 + Math.random() * 0.08, 2200);
+          }
+        }
+        sound._prevMetroYaw = mYaw;
+      } else {
+        sound._prevMetroYaw = null;
+      }
+
+      const carVeh = inCar ? (PLAYER_VEHICLES[state.car.vehIdx || 0] || PLAYER_VEHICLES[0]) : null;
+      const carSpd = inCar ? Math.abs(state.car.v || 0) : 0;
+      const engineVol = inCar && !state.menu && !state.paused && carVeh && carVeh.kind !== "bike"
+        ? (carVeh.kind === "scooter" ? 0.06 + carSpd * 0.012 : Math.min(0.38, 0.12 + carSpd * 0.011))
+        : 0;
+      sound.setLoop("sfx_car_engine", SFX + "car_engine.mp3", engineVol, 0.78 + Math.min(1.1, carSpd / 18));
+
+      const hornEdge = !!state.horn && !sound._wasHorn;
+      sound._wasHorn = !!state.horn;
+      if (hornEdge) {
+        if (onMetro) sound.playSfx("sfx_m_klax", SFX + "metro_klaxon.mp3", 0.62, 1.0, 200);
+        else if (state.tram) sound.playSfx("sfx_bell", SFX + "station_bell.mp3", 0.62, 1.0, 200);
+        else if (inCar && carVeh && carVeh.kind !== "bike") sound.playSfx("sfx_c_horn", SFX + "car_horn.mp3", 0.58, 1.0, 180);
+      }
+
+      if (inCar !== !!sound._wasInCar && carVeh && carVeh.kind !== "bike" && carVeh.kind !== "scooter") {
+        sound.playSfx("sfx_c_door", SFX + "car_door.mp3", 0.50, 1.0, 200);
+      }
+      sound._wasInCar = inCar;
+
+      const curBumps = state.car ? (state.car.bumps || 0) : 0;
+      const curBail = !!(state.car && state.car.bail);
+      const curKnocked = knockedProps ? knockedProps.length : 0;
+      if (curBumps > (sound._wasBumps || 0) || (curBail && !sound._wasBail) || curKnocked > (sound._wasKnocked || 0)) {
+        sound.playSfx("sfx_smash", SFX + "impact_smash.mp3", 0.65, 0.92 + Math.random() * 0.16, 140);
+      }
+      sound._wasBumps = curBumps;
+      sound._wasBail = curBail;
+      sound._wasKnocked = curKnocked;
+
+      const pNow = state.person && state.person.active ? state.person : null;
+      const wetNow = !!(pNow && coverAt(pNow.x, -pNow.n) === 9 && pNow.y < waterAt(-pNow.n) - 0.12);
+      if (wetNow && !sound._wasPersonWet) {
+        sound.playSfx("sfx_splash", SFX + "water_splash.mp3", 0.75, 0.95 + Math.random() * 0.1, 400);
+      }
+      sound._wasPersonWet = wetNow;
     }
     state.jsMs = (state.jsMs || 0) * 0.9 + (performance.now() - jsT0) * 0.1;
     if (vegQueries.length) readVegTimer();
@@ -6924,7 +7478,7 @@ export async function boot(assets) {
   // function itself, and every call queued one more loop for when the tab
   // came back).
   const tick = (t) => frame(t, true);
-  const stepFrames = (n = 1, ms = 50) => { for (let i = 0; i < n; i++) frame(last + ms, true); };
+  const stepFrames = (n = 1, ms = 50) => { for (let i = 0; i < n; i++) frame(last + ms, true, i < n - 1); };
   state.bootMs = Math.round(performance.now() - t0);
   // demAt and coverAt are exposed for the same reason tick is: when a thing
   // does not appear, the first question is always where the ground under it

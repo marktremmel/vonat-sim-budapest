@@ -1,9 +1,9 @@
 # Dunakanyar Szimulátor — Multi-Agent Orchestration & World Refinement Roadmap
 
-> **Phase 1 Audit & Master Roadmap** (eredeti audit: 2026-11-15 · **Utolsó frissítés: 2026-11-27 — Phase 4–5, Weekend Upgrade Runs 1–5 & Rendszer-Audit után**).
+> **Phase 1 Audit & Master Roadmap** (eredeti audit: 2026-11-15 · **Utolsó frissítés: 2026-11-29 — Phase 5–6 Complete (Run 10 + Bug-Hunt & Handoff)**).
 > Ez a dokumentum a projekt rendszerszintű állapotát, a párhuzamos multi-agent szabályokat, valamint Budapest és a Dunakanyar **39 alzónás Hero Zone** bejárási listáját tartalmazza pontos koordinátákkal és valós készültségi állapottal.
 >
-> **Új tiszta prompt- és asset-útmutató:** [docs/ASSET_AND_PROMPTS_GUIDE.md](file:///Users/marktremmel/Downloads/vas%C3%BAt%206%20-%20antigravity/szob-fele/docs/ASSET_AND_PROMPTS_GUIDE.md) (`/Volumes/T7/Game Assets` használható csomagok, webes wishlist, v4 másolható promptok).
+> **Master Handoff (2026-11-29):** [docs/HANDOFF_2026_11_29.md](file:///Users/marktremmel/Downloads/vas%C3%BAt%206%20-%20antigravity/szob-fele/docs/HANDOFF_2026_11_29.md) · **Asset & Prompt Guide:** [docs/ASSET_AND_PROMPTS_GUIDE.md](file:///Users/marktremmel/Downloads/vas%C3%BAt%206%20-%20antigravity/szob-fele/docs/ASSET_AND_PROMPTS_GUIDE.md).
 
 ---
 
@@ -50,7 +50,7 @@ Az alábbi táblázat foglalja össze a Phase 1-ben feltárt 7 fő gyökérok je
 
 ## 3. A 39 Kiemelt Helyszín (36+ Zóna) — Státusz, Koordináták & Csempék
 
-**Összesítés (2026-11-27, Run 5 + Audit után):** **14 kész `[x]` · 5 részleges `[~]` · 21 hátralévő `[ ]`** *(40 sor az alzónamegosztással)*.
+**Összesítés (2026-11-28, Run 9 után):** **23 kész `[x]` · 2 részleges `[~]` · 15 hátralévő `[ ]`** *(40 sor az alzónamegosztással)*.
 
 Minden koordináta a `web/data/world.json` (70-es vonal keret: `E` kelet, `N` észak méterben) és a `web/data/city/index.json` (`t_i_j.json`) alapján számítva:
 
@@ -63,7 +63,7 @@ Minden koordináta a `web/data/world.json` (70-es vonal keret: `E` kelet, `N` é
 | `[x]` | 5 | **Oktogon (Andrássy út × Nagykörút)** | `47.5053, 19.0637` | `21841, 5427` | `t_12_10.json` | 823 poly · 0 part · 233 út · 12 sín · 124 park · 2958 fa (Run 4 + M1 javítva) |
 | `[x]` | 6 | **Blaha Lujza tér (Corvin Áruház & Europeum)** | `47.4962, 19.0706` | `22359, 4415` | `t_11_10.json` | 776 poly · 14 part · 298 út · 17 sín · 368 park · 2535 fa (Run 4 + M2 javítva) |
 | `[x]` | 7 | **Astoria (Kiskörút × Rákóczi út)** | `47.4943, 19.0601` | `21570, 4204` | `t_11_9.json` | 633 poly · 24 part · 462 út · 31 sín · 502 park · 4194 fa (`herozones_p4.js` + M2) |
-| `[~]` | 8 | **Kálvin tér (Korona, Ref. templom, Szabó Ervin)** | `47.4897, 19.0616` | `21683, 3692` | `t_11_9.json` | M4 felszíni lejárat + alagútállomás kész; felszíni tér & Szabó Ervin még hátra |
+| `[x]` | 8 | **Kálvin tér (Korona, Ref. templom, Szabó Ervin)** | `47.4897, 19.0616` | `21690, 3681` | `t_11_9.json` | Run 9: Kálvin téri Református Templom + Szabó Ervin Könyvtár (Wenckheim-palota) + M3/M4 |
 | `[x]` | 9 | **Dohány utcai Zsinagóga & Herzl Tivadar tér** | `47.4959, 19.0605` | `21600, 4382` | `t_11_9.json` | 633 poly · 24 part · 462 út · 31 sín · 502 park · 4194 fa (`herozones_p4.js`) |
 | `[x]` | 10 | **Madách Imre tér (Madách-házak íves kapuja)** | `47.4979, 19.0569` | `21330, 4604` | `t_11_9.json` | 633 poly · 24 part · 462 út · 31 sín · 502 park · 4194 fa (`herozones_p4.js`) |
 | `[ ]` | 11 | **Mikszáth Kálmán tér (Palotanegyed)** | `47.4902, 19.0664` | `22043, 3748` | `t_11_10.json` | 776 poly · 14 part · 298 út · 17 sín · 368 park · 2535 fa |
@@ -71,17 +71,17 @@ Minden koordináta a `web/data/world.json` (70-es vonal keret: `E` kelet, `N` é
 | `[ ]` | 13a | **V. ker.: Szabadság tér (MTV székház, MNB)** | `47.5035, 19.0505` | `20849, 5227` | `t_12_9.json` | 768 poly · 38 part · 303 út · 3 sín · 160 park · 5196 fa |
 | `[ ]` | 13b | **V. ker.: CEU (Nádor utca)** | `47.5005, 19.0493` | `20759, 4893` | `t_12_8.json` | 304 poly · 62 part · 313 út · 29 sín · 200 park · 3738 fa |
 | `[x]` | 14 | **Deák tér – Erzsébet tér (Óriáskerék) – Vörösmarty tér** | `47.4979, 19.0542` | `21127, 4604` | `t_11_9.json` | Run 4 szökőkút, BKK pavilon, Akvárium, Óriáskerék + M1/M2 csomópont |
-| `[~]` | 15 | **Corvinus Egyetem & Nagyvásárcsarnok (Fővám tér)** | `47.4862, 19.0583` | `21435, 3303` | `t_10_9.json` | M4 Fővám téri portál & kazetta kész; Nagyvásárcsarnok Zsolnay-tető + Corvinus hátra |
+| `[x]` | 15 | **Corvinus Egyetem & Nagyvásárcsarnok (Fővám tér)** | `47.4862, 19.0583` | `21456, 3392` | `t_10_9.json` | Run 8: Zsolnay rombusztetős Nagyvásárcsarnok, Corvinus korinthoszi oszlopcsarnok & M4 Fővám |
 | `[x]` | 16 | **ELTE BTK (Trefort-kert, Múzeum krt.)** | `47.4932, 19.0618` | `21698, 4082` | `t_11_9.json` | Run 4 belső `4/A` szárny, Gólyavár üveg, udvari asztalok & szobor |
-| `[~]` | 17 | **BME Campus (K/Q/I ép.) + Szent Gellért tér** | `47.4813, 19.0555` | `21225, 2759` | `t_10_9.json` | M4 Szt. Gellért téri portál & mélyállomás kész; BME K épület + rakpart még hátra |
+| `[x]` | 17 | **BME Campus (K ép.) + Szent Gellért tér** | `47.4813, 19.0555` | `21222, 2764` | `t_10_9.json` | Run 8: BME K épület neoreneszánsz főhomlokzat + patinás rézkupola & M4 Szt. Gellért |
 | `[ ]` | 18 | **ELTE TTK & TáTK (Lágymányosi Campus)** | `47.4727, 19.0615` | `21675, 1802` | `t_9_9.json` | 283 poly · 73 part · 390 út · 16 sín · 1626 park · 9738 fa |
-| `[~]` | 19 | **Nehru part & Bálna Budapest** | `47.4832, 19.0609` | `21630, 2970` | `t_10_9.json` | Run 4 rakpart-támfal & `pePts[0]` vízszivárgás javítva; Bálna üveghéj & park még hátra |
-| `[ ]` | 20 | **Müpa (Művészetek Palotája) & Nemzeti Színház** | `47.4696, 19.0713` | `22411, 1458` | `t_8_10.json` | 52 poly · 17 part · 234 út · 45 sín · 466 park · 1119 fa |
-| `[ ]` | 21 | **BudaPart & MOL Campus (Kopaszi-gát)** | `47.4678, 19.0576` | `21383, 1258` | `t_8_9.json` | 150 poly · 14 part · 321 út · 21 sín · 1170 park · 3906 fa |
-| `[ ]` | 22 | **Móricz Zsigmond körtér (Gomba, Villamosok)** | `47.4772, 19.0470` | `20586, 2303` | `t_9_8.json` | 526 poly · 97 part · 349 út · 40 sín · 1543 park · 16284 fa (M4 alagútállomás megvan) |
+| `[x]` | 19 | **Nehru part & Bálna Budapest** | `47.4834, 19.0609` | `21655, 2990` | `t_10_9.json` | Run 8: Közraktárak + görbülő geodézikus üveg Bálna-héj & Nehru parti sétány |
+| `[x]` | 20 | **Müpa (Művészetek Palotája) & Nemzeti Színház** | `47.4696, 19.0713` | `22411, 1525` | `t_8_10.json` | Run 8: Hajóorr Nemzeti Színház + vízmedence + spirál Ziggurat + Müpa konzolos üvegcsarnok |
+| `[x]` | 21 | **BudaPart & MOL Campus (Kopaszi-gát)** | `47.4678, 19.0576` | `21520, 1246` | `t_8_9.json` | Run 8: 143 m csavart MOL Campus felhőkarcoló (SkyDeck + zöld teraszok) & BudaPart stég |
+| `[x]` | 22 | **Móricz Zsigmond körtér (Gomba, Villamosok)** | `47.4772, 19.0470` | `20572, 2292` | `t_9_8.json` | Run 9: 1942-es kör alakú Bauhaus Gomba pavilon szökőkúttal + Szt. Imre-szobor + M4 |
 | `[x]` | 23 | **Keleti pályaudvar, Baross tér & Arena Mall** | `47.5004, 19.0840` | `23365, 4882` | `t_12_11.json` | Csarnok + aluljáró + keleti vágánymező + M2/M4 Keleti pu. |
 | `[x]` | 24 | **Nyugati tér, Nyugati pu. & WestEnd (tetőkert)** | `47.5106, 19.0573` | `21360, 6016` | `t_13_9.json` | Run 4 WestEnd magasság, nyílt vágányágy, Eiffel tér & Ferdinánd híd javítva |
-| `[ ]` | 25 | **Papp László Sportaréna & Puskás Aréna** | `47.5007, 19.0919` | `23959, 4916` | `t_12_12.json` | 265 poly · 0 part · 233 út · 161 sín · 253 park · 2073 fa (M2 állomás megvan) |
+| `[x]` | 25 | **Papp László Sportaréna & Puskás Aréna** | `47.5020, 19.1010` | `24412, 5180` | `t_12_12.json` | Run 9: Puskás Aréna (38 pilon, gyep & háromszintes lelátó) + Papp László Sportaréna ("Kavics") |
 | `[ ]` | 26 | **MTK Stadion (Új Hidegkuti Nándor Stadion)** | `47.4910, 19.0956` | `24236, 3837` | `t_11_12.json` | 155 poly · 0 part · 173 út · 52 sín · 109 park · 201 fa |
 | `[ ]` | 27 | **Örs vezér tere (Árkád, Sugár, Gomba, HÉV)** | `47.5034, 19.1365` | `27308, 5216` | `t_12_15.json` | 348 poly · 5 part · 276 út · 64 sín · 336 park · 14103 fa |
 | `[ ]` | 28 | **Zenit Korzó (Bosnyák tér / Zugló új központ)** | `47.5204, 19.1102` | `25333, 7106` | `t_14_13.json` | 1146 poly · 15 part · 225 út · 27 sín · 271 park · 11790 fa |
@@ -94,7 +94,7 @@ Minden koordináta a `web/data/world.json` (70-es vonal keret: `E` kelet, `N` é
 | `[ ]` | 34 | **Szentlélek tér & Flórián tér (Óbuda, H5)** | `47.5404, 19.0445` | `20399, 9330` | `t_16_8.json` | 387 poly · 11 part · 367 út · 13 sín · 656 park · 4308 fa |
 | `[ ]` | 35 | **Marina Part (Újpesti-öböl sétány)** | `47.5435, 19.0662` | `22028, 9674` | `t_17_10.json` | 183 poly · 4 part · 214 út · 0 sín · 357 park · 8976 fa |
 | `[x]` | 36a | **Budai Várnegyed (Palota, Halászbástya, Mátyás)** | `47.4980, 19.0385` | `19948, 4615` | `t_11_8.json` | Palota, Halászbástya, Sikló, rombolható torony, rakpart támfal |
-| `[ ]` | 36b | **Széll Kálmán tér & Mammut** | `47.5072, 19.0245` | `18897, 5638` | `t_13_7.json` | 683 poly · 35 part · 451 út · 30 sín · 755 park · 11982 fa (M2 alagútállomás megvan) |
+| `[x]` | 36b | **Széll Kálmán tér & Mammut** | `47.5072, 19.0245` | `18928, 5626` | `t_13_7.json` | Run 9: Legyezőtetős M2 metrócsarnok, piros óra, perontetők + Mammut I–II íves üveghíd |
 | `[~]` | 37 | **Városliget, Hősök tere & Vajdahunyad vára** | `47.5150, 19.0820` | `23220, 6505` | `t_14_11.json` | Fő emlékművek, tavak, Néprajzi tetőkert, dombszobrászat kész; Széchenyi Fürdő/Állatkert polír |
 | `[~]` | 38 | **Dunakanyar (Visegrád, Esztergom, Vác főtér)** | `47.78–47.79` | *külső vonali* | — | Alap sziluettek & DDM25 terep kész; közeli főtér / Bazilika-Vár Hero Zone polír hátra |
 | `[x]` | 39 | **Belvárosi Duna-part & Mederkövek/Relikviák** | `47.485–47.515` | `20400..21650` | `t_10..t_13` | Rakparti támfal + díszkorlát + mederkövek + elsüllyedt fahajó + régi kőhíd maradványok (Run 4) |
@@ -254,22 +254,22 @@ Cél: egyszerre minden utat, villamossínt, járművet, duplikációt és az utc
 * **Csomag 4 (Zsidó negyed, Palotanegyed & V. kerület):**
   - `[x]` **9. Dohány utcai Zsinagóga** (jellegzetes mór stílusú hagymakupolás ikertornyok, tégla-csíkozás — *Phase 4*)
   - `[x]` **10. Madách Imre tér** (a két vöröstéglás íves kapuzatú Madách-ház — *Phase 4*)
-  - `[ ]` **12. Egyetem tér** & **11. Mikszáth Kálmán tér** & **8. Kálvin tér** (Szabó Ervin palota, Református templom, Korona, térburkolatok)
+  - `[ ]` **12. Egyetem tér** & **11. Mikszáth Kálmán tér** · `[x]` **8. Kálvin tér** (Református templom & Szabó Ervin palota — *Run 9*)
   - `[ ]` **13a–b. V. kerület: Szabadság tér (MTV székház / Tőzsdepalota, MNB) & CEU (Nádor u.)**
 * **Csomag 5 (Pesti & Budai Egyetemi Campusok):**
-  - `[~]` **15. Corvinus Egyetem (Fővám tér & Közraktár u.)** *(M4 Fővám portál & állomás kész; Nagyvásárcsarnok Zsolnay-tető + Corvinus hátra)*
+  - `[x]` **15. Corvinus Egyetem & Nagyvásárcsarnok (Fővám tér & Közraktár u.)** *(Run 8)*
   - `[x]` **16. ELTE BTK (Trefort-kert)** *(Run 4)*
-  - `[~]` **17. BME Campus (K épület neobarokk tömbje & Q/I épületek) + Szent Gellért tér** *(M4 Szt. Gellért portál & állomás kész; felszín hátra)*
+  - `[x]` **17. BME Campus (K épület neobarokk tömbje & kupola) + Szent Gellért tér** *(Run 8)*
   - `[ ]` **18. ELTE TTK & TáTK (Lágymányosi Campus)**
 * **Csomag 6 (Duna-parti Kulturális & Új Városnegyedek):**
-  - `[ ]` **19. Nehru part & Bálna Budapest** (üveg bálna-héj a régi közraktárak közt)
-  - `[ ]` **20. Müpa & Nemzeti Színház** (park, hajóorr-színház, díszmedence, HÉV/villamos megálló)
-  - `[ ]` **21. BudaPart & MOL Campus** (Kopaszi-gát öböl és a 143 m-es csavart üvegtorony)
-  - `[ ]` **22. Móricz Zsigmond körtér** (a híres kör alakú Gomba pavilon, körkörös villamoshurok)
+  - `[x]` **19. Nehru part & Bálna Budapest** *(Run 8 — üveghéj a közraktárak közt + sétány)*
+  - `[x]` **20. Müpa & Nemzeti Színház** *(Run 8 — park, hajóorr-színház, díszmedence, Ziggurat)*
+  - `[x]` **21. BudaPart & MOL Campus** *(Run 8 — Kopaszi-gát sétány és 143 m csavart üvegtorony)*
+  - `[x]` **22. Móricz Zsigmond körtér** *(Run 9 — kör alakú Bauhaus Gomba pavilon, szökőkút & Szt. Imre-szobor)*
 
 ### Phase 5 — Külső Csomópontok, Stadionok, Óbuda, Repülőtér & Vár (`6-hero-zones` 8–10. csomag)
 * **Csomag 7 (Stadionok, Zugló & Örs vezér tere):**
-  - `[ ]` **25. Papp László Sportaréna & Puskás Aréna** (pilonos stadionkorona, kavicsos „kavics-csarnok”)
+  - `[x]` **25. Papp László Sportaréna & Puskás Aréna** *(Run 9 — 38 pilonos stadionkorona, gyep + lelátó, "Kavics"-csarnok)*
   - `[ ]` **26. MTK Stadion** (Hungária körúti stadion)
   - `[ ]` **27. Örs vezér tere** (Árkád + Sugár pláza, Gomba pavilon, HÉV/metró végállomási sín-legyező)
   - `[ ]` **28. Zenit Korzó (Bosnyák tér)** (új bevásárlóközpont + pláza + templom)
@@ -284,7 +284,7 @@ Cél: egyszerre minden utat, villamossínt, járművet, duplikációt és az utc
   - `[ ]` **33. Liszt Ferenc Repülőtér** (*előfeltétel:* városi csempék / DEM kiterjesztés S21-el közösen, kifutópályák, 2A/2B + SkyCourt, irányítótorony, statikus/guruló repülők)
 * **Csomag 10 (Budai Várnegyed & Széll Kálmán tér + Dunakanyar):**
   - `[x]` **36a. Budai Várnegyed** (Halászbástya 7 fehér kúp-tornya, Mátyás-templom Zsolnay-teteje, Sikló, Alagút, Várkert Bazár)
-  - `[ ]` **36b. Széll Kálmán tér & Mammut** (legyező-perontetők, vörös óratorony, Mammut I–II összekötő híd)
+  - `[x]` **36b. Széll Kálmán tér & Mammut** *(Run 9 — legyező-perontető, vörös óratorony, Mammut I–II íves üveghíd)*
   - `[ ]` **Dunakanyar:** Vác főtér & Székesegyház, Visegrádi Fellegvár & Salamon-torony az OSM alaprajzukra építve.
 
 ---
@@ -490,6 +490,29 @@ Az alábbi nagyobb fejlesztési csomagok zárultak le a fenti Phase 4–5 log ó
   - Szélhajtotta falevelek (`vfx.spawn(8, ...)`) Z-előjelhiba javítása (eddig ~10 km-re születtek), valamint az M2/M4 automata sebességkijelzés `15 m/s`-ról való hibás levágásának eltávolítása.
   - Per-frame `new FBuf()` GC allokációk megszüntetése (`TRAM_BUF`, `AIR_BUF`, `COCKPIT_BUF`, `CAB_BUF`).
   - `hud.js`: valódi BKK jármű-színkódolás (`M1` sárga, `M2` piros, `M4` zöld, busz kék, troli piros, villamos sárga) és pontos modellnevek a HUD-on és a térképen.
+
+---
+
+## 12. Phase 6 — Runs 6–10 (T7 Flotta, GPU/CSM-2, Dél-Duna, M3 & Új Homlokzatok)
+
+* `[x]` **Run 6 — Gellért-hegy / Tabán Javítás, CSM-2 Dupla Árnyék-kaszkád & VRAM Védelem (`2026-11-28`):**
+  * **Gellért-hegy / Erzsébet híd budai hídfő (`herozones_p4.js`, `main.js`):** A Rudas Fürdőt, az Erzsébet hidat és a Tabán alját elnyomó `N = 3140..3880` közötti hatalmas sötétbarna hasábfal eltávolítva; a természetes DEM lejtőhöz simuló visszafogott mészkő-dolomit párkányok csak `N ∈ [3195, 3605]` között maradtak (a Sziklatemplom és a Gellért-vízesés között), a cliff DEM északi lefutása pedig `N = 3740`-nél elsimítva.
+  * **Dual-Cascade Sun Shadows (CSM-2, `shadows.js`, `shaders.js`, `main.js`):** Közeli éles kaszkád (`145–165 m` `2048`/`1024`) + ritkított távoli építészeti kaszkád (`560–680 m` `1024×1024` `DEPTH_COMPONENT24`, csak épületek/hidak/landmarkok, 5 frame-enként vagy `> 22 m` elmozduláskor frissítve) → **>2,3× nagyobb árnyéktávolság** + 2× élesebb utcaszintű árnyékok minimális VRAM/Safari költséggel.
+  * **VRAM Guardrails & Alapozó AO (`main.js`, `city.js`, `shaders.js`):** Minden platformon a `2048×1440`-as `facade_kit_mask_lite.png` maszk használata (`~45 MB` VRAM megtakarítás), `CityTiles` `maxLoaded` távolsági LRU GPU-puffer ürítés (`IS_SAFARI ? 44 : 84` csempe), valamint finom tetőpárkány-alatti és jármű-aszfalt kontakt-AO.
+* `[x]` **Run 7 — T7 Magyar 3D Járműflotta, Dunai Hajók & Valódi Hangok (`2026-11-28`):**
+  * **3D Flotta Sütőpipeline (`tools/bake_fleet.py` → `fleet.{json,webp}`, `17` modell / `14 311` tris, `64 KB` `2048×512` atlasz):** CC0 Kenney `Watercraft Pack` (`ship_cruise`, `ship_cargo`, `ship_convoy` + `ship_tug` tolóhajó, `ship_ferry`, `ship_launch`, `ship_sail`), valódi budapesti BKK/Volán szóló buszok OpenBVE `.csv` & `.x` forrásból (`Volvo 7700A BKK/Volán`, `Ikarus 260` BKK kék & Volán sárga), 3D **`MOL Bubi`** kerékpár, 3D **`TIER/Lime`** e-roller, valamint 3D CEE autók + sárga Budapest Taxik (`low-poly_cars.glb`).
+  * **Valódi Felvett Hangok (`tools/bake_audio.py` → `web/data/audio/sfx/*.mp3`, `12` fájl, `116 KB`):** Metrowagonmash `81-717` valódi metró-hajtáshang (sebességkövető `playbackRate`), ajtónyitás/-zárás, légfék és klaxon, Okutasan állomási harang, GGBot autómotor-loop, duda és ajtó, valamint FilmCow ütközés/csobbanás SFX (`audio.js`, `main.js`).
+* `[x]` **Run 8 — Safari Metal OOM Védelem, Jármű-polír, 27 Új Homlokzat & Dél-Dunai Építészeti Korridor (`2026-11-28`):**
+  * **Safari Metal VRAM & CSM-2 Optimalizáció (`main.js`, `shadows.js`):** A `dynamicVao` túlfoglalás (`~163 MB`) és az `upload()` puffer-méretezési hiba (`cCap`/`nCap`) javítva; Safarin `RGBA8` FBO-k, egyszeres `1024×1024` árnyékkaszkád (`farAllowed = !IS_SAFARI`), szűkebb `city.maxLoaded = 26` és érthető WebGL2 GPU-visszaállítási üzenet.
+  * **3D Flotta & Kresz/Irány-javítás (`bake_fleet.py`, `car.js`, `traffic.js`, `shaders.js`):** A `bubi_bike` és `ebike` 180°-kal előre fordítva (a kormány pontosan a kerékpáros keze alatt van), a lapos OpenBVE/DirectX buszok cserélve az éles eljárásbeli 3D BKK/Volán buszokra, a vezethető Flotta bővítve CEE Hatchback / SUV / Sárga Budapest Taxival (`fleetModel`), és a `MODEL_FS` fényerő/Fresnel kiegyensúlyozva.
+  * **27 Új Homlokzat-Lap Besütése (`bake_facade_kit.py`, `shaders.js`, `main.js`):** Az összes `27` generált homlokzat besorolva és `208` lapos (`4096×3120` + `lite 2048×1560`) atlaszba sütve (`18` család, benne az új `glass_office`, `szecesszio` és `modern_res` családokkal, `0` `THIRDS` visszaeséssel).
+  * **Dél-Dunai Építészeti Korridor (`herozones_p5.js` + `lmBoxes` OSM `parts`/`polys` kizárás):** Elkészült a **Nagyvásárcsarnok** (Zsolnay mázas rombusztető), **Corvinus**, **BME K épület**, **Bálna & Nehru part**, **Nemzeti Színház + spirál Ziggurat + Müpa Budapest** és a **143 m-es csavart MOL Campus + BudaPart**.
+* `[x]` **Run 9 — M3 Kék Metróvonal (`Kőbánya-Kispest ↔ Újpest-központ`) + 4 Ikonikus Átszálló Csomópont (`2026-11-28`):**
+  * **Teljes Budapesti Metróhálózat (`M1 / M2 / M3 / M4` — `metro.js`, `trams.js`, `hud.js`, `index.html`):** Az **M3** kék metró mind a `20` állomással (`depth: -13.5 m`, s21 átszállással Kőbánya-Kispesten), kék-fehér felújított állomásokkal, kék felszíni M3 lejáratokkal, **Metrowagonmash 81-717.2K „Panda”** `6`-kocsis szerelvényekkel (`80 km/h` max), kék M3 HUD jelvénnyel és `#tramBar` gombbal elkészült.
+  * **4 Ikonikus Átszálló Csomópont (`herozones_p6.js` + `lmBoxes` OSM kizárás):** Elkészült a **Kálvin tér + Református templom + Szabó Ervin Könyvtár (Wenckheim-palota)**, a **Móricz Zsigmond körtér („Gomba” Bauhaus pavilon + Szt. Imre-szobor)**, a **Széll Kálmán tér (legyezőtető + piros óra) & Mammut I–II üveghíd**, valamint a **67 ezres Puskás Aréna** (38 pilon, tricolor korona, háromszintes lelátó, csíkos gyep) és a **Papp László Sportaréna** („Kavics”).
+* `[x]` **Run 10 — Multimodális BKK Küldetések & Városi Polír (`2026-11-29`):**
+  * **Pontozott BKK Menetrendi Küldetések (`missions.js`, `score.js`, `main.js`, `hud.js`):** Hozzáadva `BKK_MISSIONS` Tier-0 kihívásokként a meglévő `MISSIONS` vasúti teszt-invariánsok érintése nélkül (`bkk-tram2-danube`, `bkk-bus7e-rakoczi`, `bkk-m3-panda`) + gyorsindító `🏆 Shift / Műszak` gomb a `#tramBar` sávon (`BkkRunScore`: megálló-illeszkedés, 4 mp-es ajtónyitás/utascsere, menetrendi követés, fékezési komfort, ajtóbiztonság), `station_bell.mp3` megálló-harang + toast értesítések, felszíni BKK ajtó SFX, valamint valós idejű felső-középső precíziós megállásjelző és csere-folyamatjelző HUD.
+  * **3D MOL Bubi & E-Roller Stunt Futamok (`stunt-bubi-belvaros`, `stunt-scooter-danube`):** Belvárosi Hero Zóna és Dél-Dunai ellenőrzőpont-futamok a `#carBar` `🏁 Stunt` gombjával és `StuntRunScore` pontozással (kapuk, időbónusz, `Space` ugratás/air-time kombó, bukás-büntetés), nulla allokációs 3D cián/arany fénykapuk + forgó oktaéder jelző az aktív `heroDyn` mesh-ben, iránytű nyíl a HUD-on és útvonal-jelölők a térképen.
 
 
 

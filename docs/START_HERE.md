@@ -21,14 +21,11 @@ Around the trains there is a whole region:
 
 ## Current session
 
+- **Phase 5 & Phase 6 Handoff (2026-11-29 — START HERE FOR RECENT WORK):** [HANDOFF_2026_11_29.md](HANDOFF_2026_11_29.md) captures Runs 1–10 + Nov 29 Bug-Hunt fixes, full `31`-model 3D Hungarian fleet & T7 asset inventory (added vs. remaining), new traps (21–27), and Phase 7 paths forward.
 - **Vision & Deep Review (Nov 2026):** [DIORAMA_VISION_AND_MASTER_PLAN.md](DIORAMA_VISION_AND_MASTER_PLAN.md) captures the deep visual/architectural critique, the "Living Regional Diorama + Curated Experiences + Hero/Sandbox" product vision, and the 4-stage refinement roadmap.
-- **Multi-Agent World Refinement Roadmap (Nov 2026):** [WORLD_REFINEMENT_ROADMAP.md](WORLD_REFINEMENT_ROADMAP.md) holds the Phase 1 forensic root-cause report (7 systemic issues), the 6-agent orchestration/file-ownership matrix, and all 39 Budapest & Danube Bend Hero Zones with coordinates, city tiles, and execution batches.
-- **What to do next:** [ROADMAP.md](ROADMAP.md) has the stages, and [OWNER_BACKLOG.md](OWNER_BACKLOG.md) is the list of record.
-- **The current session:** `SESSION_S19.md` (14 Oct, by Antigravity, rewritten after review: hero / on-foot mode with a blast, the map that opens and drops a pin, tram stop names, re-baked maps; §7 lists the eight bugs the review fixed).
-- **Before it:** `SESSION_S18.md` (13 Oct: animated 3D pedestrian models, street furniture, picture tests, bus & horse models, Bzmot).
-- **The one before:** `SESSION_S17.md` (12 Oct: Kopár-hágó tunnel, Pázmáneum, Nagykörút traffic fix, tram bar, graffiti).
-- **27–28 Oct, pushed together on 28 Oct:** `LEAF_TREES.md` (near trees as leaves on wood, with crown light and per-leaf seasons), `FACADE_KIT.md` (making and cutting façade sheets, all prompts, depth and reflections), `FACADE_PLAN.md` (which family goes where: districts, towns, MÁV colonies; built), `STREET_DETAIL.md` (tram wires and poles, pavements and road texture, smoother ground, streams and ditches, stops, shelters, bins and fences from OSM, fewer labels, grass and crops). Also line 2's trains no longer drawn through each other, the passenger-view sky wobble, and idle and pacing platform people (`OWNER_BACKLOG.md` → "28 Oct").
-- **The façade sheets themselves** (`art/facade_kit/`, 379 MB) are not in git: only the cut atlas in `web/data/` is. Keep a copy of `art/` outside the repo; the cutter needs it to rebuild the atlas.
+- **Multi-Agent World Refinement Roadmap (Nov 2026):** [WORLD_REFINEMENT_ROADMAP.md](WORLD_REFINEMENT_ROADMAP.md) holds the Phase 1 forensic root-cause report (all surface/core issues resolved), the 6-agent orchestration/file-ownership matrix, 39 Budapest & Danube Bend Hero Zones (`23` complete, `2` partial, `15` remaining), and Phase 6 Runs 6–10 log.
+- **Asset & Facade Prompt Guide (2026-11-28/29):** [ASSET_AND_PROMPTS_GUIDE.md](ASSET_AND_PROMPTS_GUIDE.md) inventories `/Volumes/T7/Game Assets` (`3D CEE Vehicles`, `Ton of City Stuff`, `14_3D_Budapest_Hungary`, `Kenney`, `Okutasan`, `GGBot`), baked vs. unbaked assets, and facade sheet prompts (`208` sheets / `18` families).
+- **Historical pre-Phase 5 entries:** [WEEKEND_UPGRADE_LOG.md](WEEKEND_UPGRADE_LOG.md), [ROADMAP.md](ROADMAP.md), [OWNER_BACKLOG.md](OWNER_BACKLOG.md), `SESSION_S13`–`SESSION_S19`, `LEAF_TREES.md`, `FACADE_KIT.md`, `FACADE_PLAN.md`, `STREET_DETAIL.md`.
 
 
 ## Read in this order
@@ -82,19 +79,15 @@ Around the trains there is a whole region:
 
 | file | owns |
 | --- | --- |
-| `main.js` | Boot, the frame loop, cameras, all draw passes, photo mode, the city-tile build callback. The big one (~3,900 lines). |
-| `shaders.js` | All GLSL: terrain, track/buildings (`FACADE_GLSL`), vegetation (`VEG_VS`, `TREE_VS`, `VEG_FS`), water, sky, clouds, the post blit (DOF, motion blur, AO, grading), car models. |
-| `foliage.js` | The near trees as leaves on wood: template mesh, transform-feedback placement, leaf shaders (`docs/LEAF_TREES.md`). The far trees and the shared placement and colours (`VEG_PLACE_GLSL`, `VEG_PAL_GLSL`) stay in `shaders.js`. |
-| `route.js` | `Route` (the baked track by chainage) and `Driver` (train physics, master controller, brakes, EVM). `STOCKS`. |
-| `traffic.js` | Timetabled trains and signals; `RoadTraffic` (cars); `RiverTraffic` (ships). |
-| `trains.js` | Procedural train meshes (KISS, FLIRT, EC, freight, locos). |
-| `geom.js` | Track, corridor, roads and bridges, buildings, stations, signals, people, city extras, park furniture. |
-| `city.js` | Budapest tiles streamed within ~3.2 km of the camera. |
-| `parts.js`, `landmarks.js`, `structures.js`, `catenary.js` | OSM 3D parts, hand models, towers/tanks/pylons, overhead line. |
-| `car.js`, `aircraft.js`, `collide.js` | Drivable car, aircraft, solids for collisions. |
-| `weather.js`, `clouds.js`, `env.js` | Weather situations and fronts, clouds, sun, seasons. |
-| `kisvasut.js`, `easter.js`, `photofx.js` | Királyréti forest railway, Dobogókő heart and photo lights, photo stickers and effects. |
-| `score.js`, `missions.js`, `panel.js`, `cab.js`, `hud.js`, `input.js`, `settings.js`, `tour.js`, `audio.js`, `i18n.js` | Game layer, UI, controls, Kilátás mode, synthesised sound, translation. |
+| `main.js` | Boot, the frame loop, cameras, all draw passes, `heroDyn` stunt gates, photo mode, city-tile builder (~7,500 lines). |
+| `shaders.js` | All GLSL: terrain, track/buildings (`FACADE_GLSL` 18 families), `MODEL_VS/FS` (`fleetModels`), vegetation, water, sky, clouds, post blit. |
+| `foliage.js`, `grass.js`, `shadows.js` | Near trees (`foliage.js`), masked procedural ground grass (`grass.js`), dual-cascade CSM-2 sun shadows & Mac/Safari tiers (`shadows.js`). |
+| `route.js`, `traffic.js`, `trains.js` | `Route` & `Driver` (`STOCKS`), timetabled rail traffic + `RoadTraffic` + `RiverTraffic` (`traffic.js`), procedural + `fleetModels` trains (`trains.js`). |
+| `trams.js`, `metro.js` | Surface trams/BKK buses/trolleys (`trams.js`) and M1–M4 underground metro corridors & 52 stations (`metro.js`). |
+| `geom.js`, `city.js`, `streetbits.js`, `streams.js` | Track, 1-km `roadCells` roads/bridges, buildings, stations, signals, people, city tiles (`city.js`), cafés/BKK stops/smashable props (`streetbits.js`), creeks (`streams.js`). |
+| `parts.js`, `landmarks.js`, `herozones_p4/p5/p6.js`, `structures.js`, `catenary.js` | OSM 3D parts, landmark buildings, downtown/South Danube/hub Hero Zones (`herozones_p4/p5/p6.js`), towers/tanks/pylons, overhead line. |
+| `car.js`, `aircraft.js`, `collide.js` | Drivable road fleet (`PLAYER_VEHICLES` incl. Bubi/E-scooter jump & ragdoll), aircraft, `Solids` collision acceleration grid. |
+| `score.js`, `missions.js`, `panel.js`, `cab.js`, `hud.js`, `input.js`, `settings.js`, `tour.js`, `audio.js`, `i18n.js` | Rail + `BKK_MISSIONS` & `StuntRunScore` game layer, UI, HUD telemetry, recorded SFX + synth audio (`audio.js`), HU/EN translation. |
 
 **Data pipeline** (`tools/`; raw downloads in `data/raw/`, ~700 MB, not in git):
 
@@ -111,7 +104,7 @@ Around the trains there is a whole region:
 | Real platforms and footbridges | `bake_platforms.py <line>` (downloads, then bakes; `--cached`) | `platforms`, `footbridges` in `extras*.json` |
 | Banks and cuttings the DEM misses | `raise_profile.py <line>` (table `RAISES`; safe to rerun) | `route_<line>.json` patched in place, `raised` |
 | Kisvasút | `q_kisvasut.ql`, `bake_kisvasut.py` | `kisvasut.json` |
-| Assets from purchased packs | `bake_facades.py`, `bake_models.py`, `bake_stickers.py` | `facades.webp`, `models/cars.*`, `stickers*` |
+| Assets from `/Volumes/T7/Game Assets` & packs | `bake_fleet.py`, `bake_audio.py`, `bake_facade_kit.py`, `bake_models.py`, `bake_props.py`, `bake_stickers.py` | `models/fleet.*` (31 models), `audio/sfx/*.mp3` (12), `facade_kit*` (208 sheets), `cars.*`, `props.*` |
 | Announcements | `make_announcements.py` (macOS voice) | `audio/ann/*.m4a` |
 | Whole-line scripts | `build_line2.sh`, `build_s21.sh` | everything for that line |
 
@@ -122,9 +115,11 @@ unchanged, and rerun `ground_filter.py`.
 
 | file | use it for | trust |
 | --- | --- | --- |
-| `docs/START_HERE.md` | orientation | current |
-| `docs/DIORAMA_VISION_AND_MASTER_PLAN.md` | Living Diorama + Hero/Sandbox vision, forensic visual critique, 4-stage polish roadmap | current (Nov 2026) |
-| `docs/WORLD_REFINEMENT_ROADMAP.md` | Phase 1 forensic root-cause audit, 6-agent sync protocol, 39 Hero Zones & 10-batch plan | current (Nov 2026) |
+| `docs/HANDOFF_2026_11_29.md` | **Master Phase 5 & 6 Handoff** (architecture, 3D fleet added vs. T7 remaining, bug-hunt, traps 21–27, Phase 7 paths) | **current (29 Nov 2026)** |
+| `docs/START_HERE.md` | orientation & module/doc map | **current (29 Nov 2026)** |
+| `docs/WEEKEND_UPGRADE_LOG.md` | chronological log of Runs 1–10 + Audit & Bug-Hunt | **current (29 Nov 2026)** |
+| `docs/WORLD_REFINEMENT_ROADMAP.md` | 6-agent sync protocol, 39 Hero Zones (`23` done / `2` partial / `15` left) & Phase 6 runs 6–10 | **current (29 Nov 2026)** |
+| `docs/ASSET_AND_PROMPTS_GUIDE.md` | `/Volumes/T7/Game Assets` inventory, facade prompts & bake rules | **current (29 Nov 2026)** |
 | `docs/ROADMAP.md` | the stages ahead, the feedback deep dive, the recommended order | current (26 Sep) |
 | `docs/SESSION_S18.md` | the model pipeline's first part: animated people | current (13 Oct) |
 | `docs/WHERE_NEXT.md` | engine options, and a five-step plan to make the game easier to extend | current (Oct, S-17) |

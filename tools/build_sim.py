@@ -8,7 +8,7 @@ SRC = "web/src"
 # before anything reads it at load time. Functions are hoisted; top-level
 # `const` is not.
 ORDER = ["i18n.js", "shaders.js", "engine.js", "foliage.js", "shadows.js", "env.js", "route.js", "unified.js", "geom.js", "trains.js", "wreck.js",
-         "traffic.js", "collide.js", "car.js", "aircraft.js", "catenary.js", "structures.js", "audio.js", "clouds.js", "weather.js", "landmarks.js", "herozones_p4.js", "parts.js", "city.js", "tour.js",
+         "traffic.js", "collide.js", "car.js", "aircraft.js", "catenary.js", "structures.js", "audio.js", "clouds.js", "weather.js", "landmarks.js", "herozones_p4.js", "herozones_p5.js", "herozones_p6.js", "parts.js", "city.js", "tour.js",
          "panel.js", "cab.js", "hud.js", "input.js", "score.js", "missions.js", "easter.js", "photofx.js", "kisvasut.js", "vfx.js", "metro.js", "trams.js", "streams.js", "streetbits.js", "grass.js", "settings.js", "main.js"]
 
 def strip_modules(text):

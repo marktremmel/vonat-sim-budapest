@@ -15,6 +15,8 @@ export const PLAYER_VEHICLES = [
     name: "Kompakt ferdehátú",
     nameEn: "Compact Hatchback",
     model: "Car 03",
+    fleetModel: "cee_car_3",
+    fleetSkin: 2,
     vmax: 48,
     vrev: 9,
     accel: 3.8,
@@ -31,9 +33,11 @@ export const PLAYER_VEHICLES = [
   },
   {
     id: "sedan",
-    name: "Szedán",
-    nameEn: "Comfort Sedan",
+    name: "Szedán (Skoda Octavia)",
+    nameEn: "Comfort Sedan (Skoda Octavia)",
     model: "Car 02",
+    fleetModel: "skoda_octavia",
+    fleetSkin: 0,
     vmax: 52,
     vrev: 9,
     accel: 3.4,
@@ -53,6 +57,8 @@ export const PLAYER_VEHICLES = [
     name: "Szabadidő-autó (SUV)",
     nameEn: "Crossover SUV",
     model: "Car 04",
+    fleetModel: "cee_car_2",
+    fleetSkin: 0,
     vmax: 46,
     vrev: 8.5,
     accel: 3.2,
@@ -91,6 +97,8 @@ export const PLAYER_VEHICLES = [
     name: "Budapesti Taxi",
     nameEn: "Budapest Yellow Taxi",
     model: "Car 07",
+    fleetModel: "cee_car_1",
+    fleetSkin: 1,
     vmax: 46,
     vrev: 9,
     accel: 3.3,
@@ -129,7 +137,8 @@ export const PLAYER_VEHICLES = [
     name: "BKK / Arriva Citaro C2 (12 m)",
     nameEn: "BKK / Arriva Solo Bus (12 m)",
     model: "Bus 01",
-    procedural: true,
+    fleetModel: "citaro_bus",
+    fleetSkin: 0,
     kind: "bus_solo",
     vmax: 25,
     vrev: 6.5,
@@ -141,17 +150,18 @@ export const PLAYER_VEHICLES = [
     pitchK: 0.008,
     radius: 1.25,
     len: 12.0,
-    camDist: 14.8,
+    camDist: 13.2,
     camHeight: 2.9,
     skin: 0,
     mass: 14.0
   },
   {
     id: "bus_artic",
-    name: "BKK / Arriva Conecto G Csuklós (18 m)",
+    name: "BKK / Arriva Citaro G Csuklós (18 m)",
     nameEn: "BKK Articulated Bus (18 m)",
     model: "Bus 01",
-    procedural: true,
+    fleetModel: "citaro_bus",
+    fleetSkin: 0,
     kind: "bus_artic",
     vmax: 23,
     vrev: 5.5,
@@ -162,8 +172,8 @@ export const PLAYER_VEHICLES = [
     rollK: 0.022,
     pitchK: 0.007,
     radius: 1.25,
-    len: 18.0,
-    camDist: 18.8,
+    len: 13.0,
+    camDist: 15.0,
     camHeight: 3.1,
     skin: 0,
     mass: 22.0
@@ -173,7 +183,8 @@ export const PLAYER_VEHICLES = [
     name: "BKK Solaris Trollino Trolibusz",
     nameEn: "BKK Crimson Trolleybus",
     model: "Bus 01",
-    procedural: true,
+    fleetModel: "citaro_bus",
+    fleetSkin: 1,
     kind: "trolley",
     vmax: 24,
     vrev: 6.0,
@@ -185,7 +196,7 @@ export const PLAYER_VEHICLES = [
     pitchK: 0.007,
     radius: 1.25,
     len: 12.0,
-    camDist: 14.8,
+    camDist: 13.2,
     camHeight: 3.0,
     skin: 0,
     mass: 14.5
@@ -584,7 +595,7 @@ export function stepCar(car, keys, dt, surf, colliders = null) {
 }
 
 /** The player vehicle's 3D geometry, pushed through quad(a, b, c, d, col) in world coords (x east, y up, -north). */
-export function carGeometry(car, quad) {
+export function carGeometry(car, quad, skipChassis = false) {
   const spec = PLAYER_VEHICLES[car.vehIdx || 0] || PLAYER_VEHICLES[0];
   const kind = spec.kind || "car";
   const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw);
@@ -637,25 +648,29 @@ export function carGeometry(car, quad) {
       quad(P(-rTube, y0 + ny, z0 + nz), P(-rTube, y0 - ny, z0 - nz), P(-rTube, y1 - ny, z1 - nz), P(-rTube, y1 + ny, z1 + nz), col);
       quad(P(rTube, y0 - ny, z0 - nz), P(rTube, y0 + ny, z0 + nz), P(rTube, y1 + ny, z1 + nz), P(rTube, y1 - ny, z1 - nz), col);
     };
-    octWheel(-0.56, 0.31, 0.31, 0.24, 0.032);
-    octWheel(0.56, 0.31, 0.31, 0.24, 0.032);
-    tube(0.32, -0.56, 0.72, -0.20, 0.024, BUBI); // rear stay
-    tube(0.32, -0.18, 0.74, 0.34, 0.028, BUBI); // step-through main tube
-    tube(0.31, 0.56, 0.94, 0.32, 0.026, BUBI); // front fork + head tube
-    tube(0.32, -0.18, 0.84, -0.22, 0.026, BUBI); // seat tube
-    box(-0.07, 0.07, 0.83, 0.88, -0.29, -0.14, TRIM); // saddle
-    box(-0.27, 0.27, 0.94, 0.99, 0.30, 0.36, TRIM);   // handlebars
-    box(-0.16, 0.16, 0.72, 0.90, 0.42, 0.66, [0.15, 0.17, 0.19]); // Bubi front basket
-    box(-0.04, 0.04, 0.78, 0.86, 0.64, 0.68, LAMP);
-    box(-0.04, 0.04, 0.48, 0.56, -0.84, -0.80, TAIL);
-    // Rotating crank spindle & pedals
-    box(-0.06, 0.06, 0.30, 0.38, -0.22, -0.14, TRIM);
+    if (!skipChassis) {
+      octWheel(-0.56, 0.31, 0.31, 0.24, 0.032);
+      octWheel(0.56, 0.31, 0.31, 0.24, 0.032);
+      tube(0.32, -0.56, 0.72, -0.20, 0.024, BUBI); // rear stay
+      tube(0.32, -0.18, 0.74, 0.34, 0.028, BUBI); // step-through main tube
+      tube(0.31, 0.56, 0.94, 0.32, 0.026, BUBI); // front fork + head tube
+      tube(0.32, -0.18, 0.84, -0.22, 0.026, BUBI); // seat tube
+      box(-0.07, 0.07, 0.83, 0.88, -0.29, -0.14, TRIM); // saddle
+      box(-0.27, 0.27, 0.94, 0.99, 0.30, 0.36, TRIM);   // handlebars
+      box(-0.16, 0.16, 0.72, 0.90, 0.42, 0.66, [0.15, 0.17, 0.19]); // Bubi front basket
+      box(-0.04, 0.04, 0.78, 0.86, 0.64, 0.68, LAMP);
+      box(-0.04, 0.04, 0.48, 0.56, -0.84, -0.80, TAIL);
+      // Rotating crank spindle & pedals
+      box(-0.06, 0.06, 0.30, 0.38, -0.22, -0.14, TRIM);
+    }
     const thL = car.wheel * 1.6, thR = thL + Math.PI;
     for (const [sd, th] of [[-1, thL], [1, thR]]) {
       const fz = -0.18 + Math.cos(th) * 0.155, fy = 0.34 + Math.sin(th) * 0.155;
       const sx = sd * 0.07;
-      quad(P(sx, 0.32, -0.18), P(sx, 0.36, -0.18), P(sx, fy + 0.02, fz), P(sx, fy - 0.02, fz), RIM);
-      box(sx - 0.04, sx + 0.04, fy - 0.015, fy + 0.015, fz - 0.04, fz + 0.04, TRIM);
+      if (!skipChassis) {
+        quad(P(sx, 0.32, -0.18), P(sx, 0.36, -0.18), P(sx, fy + 0.02, fz), P(sx, fy - 0.02, fz), RIM);
+        box(sx - 0.04, sx + 0.04, fy - 0.015, fy + 0.015, fz - 0.04, fz + 0.04, TRIM);
+      }
     }
     const drawSeg = (x0, x1, y0, z0, y1, z1, rL, col) => {
       const dz = z1 - z0, dy = y1 - y0, L = Math.hypot(dz, dy) || 1;
@@ -707,26 +722,28 @@ export function carGeometry(car, quad) {
 
   if (kind === "scooter") {
     const LIME = [0.30, 0.82, 0.16], JACKET = [0.22, 0.24, 0.30], PANTS = [0.14, 0.16, 0.21], HEADC = [0.82, 0.66, 0.54];
-    for (const zc of [-0.46, 0.46]) {
-      for (let k = 0; k < 8; k++) {
-        const a0 = k * Math.PI * 0.25, a1 = (k + 1) * Math.PI * 0.25;
-        const y0o = 0.125 + Math.sin(a0) * 0.125, z0o = zc + Math.cos(a0) * 0.125;
-        const y1o = 0.125 + Math.sin(a1) * 0.125, z1o = zc + Math.cos(a1) * 0.125;
-        const y0i = 0.125 + Math.sin(a0) * 0.065, z0i = zc + Math.cos(a0) * 0.065;
-        const y1i = 0.125 + Math.sin(a1) * 0.065, z1i = zc + Math.cos(a1) * 0.065;
-        quad(P(-0.032, y0i, z0i), P(-0.032, y0o, z0o), P(-0.032, y1o, z1o), P(-0.032, y1i, z1i), TYRE);
-        quad(P(0.032, y1i, z1i), P(0.032, y1o, z1o), P(0.032, y0o, z0o), P(0.032, y0i, z0i), TYRE);
-        quad(P(-0.032, y0o, z0o), P(0.032, y0o, z0o), P(0.032, y1o, z1o), P(-0.032, y1o, z1o), TYRE);
+    if (!skipChassis) {
+      for (const zc of [-0.46, 0.46]) {
+        for (let k = 0; k < 8; k++) {
+          const a0 = k * Math.PI * 0.25, a1 = (k + 1) * Math.PI * 0.25;
+          const y0o = 0.125 + Math.sin(a0) * 0.125, z0o = zc + Math.cos(a0) * 0.125;
+          const y1o = 0.125 + Math.sin(a1) * 0.125, z1o = zc + Math.cos(a1) * 0.125;
+          const y0i = 0.125 + Math.sin(a0) * 0.065, z0i = zc + Math.cos(a0) * 0.065;
+          const y1i = 0.125 + Math.sin(a1) * 0.065, z1i = zc + Math.cos(a1) * 0.065;
+          quad(P(-0.032, y0i, z0i), P(-0.032, y0o, z0o), P(-0.032, y1o, z1o), P(-0.032, y1i, z1i), TYRE);
+          quad(P(0.032, y1i, z1i), P(0.032, y1o, z1o), P(0.032, y0o, z0o), P(0.032, y0i, z0i), TYRE);
+          quad(P(-0.032, y0o, z0o), P(0.032, y0o, z0o), P(0.032, y1o, z1o), P(-0.032, y1o, z1o), TYRE);
+        }
+        box(-0.038, 0.038, 0.08, 0.17, zc - 0.04, zc + 0.04, RIM);
       }
-      box(-0.038, 0.038, 0.08, 0.17, zc - 0.04, zc + 0.04, RIM);
+      box(-0.11, 0.11, 0.11, 0.16, -0.48, 0.38, LIME);
+      // Angled stem column up to T-bar
+      quad(P(-0.028, 0.16, 0.42), P(0.028, 0.16, 0.42), P(0.028, 1.14, 0.31), P(-0.028, 1.14, 0.31), LIME);
+      quad(P(0.028, 0.16, 0.35), P(-0.028, 0.16, 0.35), P(-0.028, 1.14, 0.25), P(0.028, 1.14, 0.25), LIME);
+      box(-0.22, 0.22, 1.12, 1.17, 0.26, 0.32, TRIM);
+      box(-0.03, 0.03, 1.02, 1.10, 0.36, 0.40, LAMP);
+      box(-0.03, 0.03, 0.14, 0.22, -0.52, -0.48, TAIL);
     }
-    box(-0.11, 0.11, 0.11, 0.16, -0.48, 0.38, LIME);
-    // Angled stem column up to T-bar
-    quad(P(-0.028, 0.16, 0.42), P(0.028, 0.16, 0.42), P(0.028, 1.14, 0.31), P(-0.028, 1.14, 0.31), LIME);
-    quad(P(0.028, 0.16, 0.35), P(-0.028, 0.16, 0.35), P(-0.028, 1.14, 0.25), P(0.028, 1.14, 0.25), LIME);
-    box(-0.22, 0.22, 1.12, 1.17, 0.26, 0.32, TRIM);
-    box(-0.03, 0.03, 1.02, 1.10, 0.36, 0.40, LAMP);
-    box(-0.03, 0.03, 0.14, 0.22, -0.52, -0.48, TAIL);
     if (car.bail) {
       const b = car.bail;
       const cyB = Math.cos(b.rYaw), syB = Math.sin(b.rYaw), cpB = Math.cos(b.rPitch), spB = Math.sin(b.rPitch);

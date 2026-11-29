@@ -1092,7 +1092,19 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
     }
   }
 
+  const roadBuckets = new Map();
   for (const way of ways) {
+    if (!way.pts || !way.pts.length) continue;
+    const cx = Math.floor(way.pts[0][0] / 1000), cy = Math.floor(way.pts[0][1] / 1000);
+    const k = cx + "," + cy;
+    let b = roadBuckets.get(k);
+    if (!b) { b = { cx, cy, list: [] }; roadBuckets.set(k, b); }
+    b.list.push(way);
+  }
+  const roadCells = [];
+  for (const b of roadBuckets.values()) {
+    const rStart = V.length / 3;
+    for (const way of b.list) {
     const { cls, pts, bridge, lanes, oneway } = way;
     // 3.25 m a lane where OSM says how many, the class default otherwise
     const hw = lanes ? Math.max(widths[cls], lanes * 3.25) * 0.5 : widths[cls] * 0.5;
@@ -1400,8 +1412,11 @@ export function buildRoads(ways, widths, demAt, waterAt, railDistAt) {
         acc -= segL;
       }
     }
+    }
+    const rCount = V.length / 3 - rStart;
+    if (rCount > 0) roadCells.push({ cx: b.cx, cy: b.cy, start: rStart, count: rCount });
   }
-  return { verts: V.arr(), cols: C.arr(), count: V.length / 3, lamps: streetLamps };
+  return { verts: V.arr(), cols: C.arr(), count: V.length / 3, cells: roadCells, lamps: streetLamps };
 }
 
 // -------------------------------------------------------------- buildings

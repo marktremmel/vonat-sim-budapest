@@ -768,11 +768,12 @@ function HZ4_buildElteBtk(B) {
     box(-16.05, 20.05, -21.45, -20.55, mg + 1.32, mg + 1.48, HZ4_BRONZE, HZ4_GOLD);
   }
 
+  // Monumental Campus Grounding: ensure every vertical structure extends solidly below sloping DEM
   // Historic campus wing courtyard accents:
   // A) Gólyavár (octagonal red-brick & Zsolnay-green-tiled lecture pavilion + arched windows) at (32, -10)
   {
     const gv = F.bdg(32.0, -10.0);
-    cyl(32.0, -10.0, 6.2, gv - 0.1, gv + 9.2, 8, HZ4_KLINK, HZ4_STONE);
+    cyl(32.0, -10.0, 6.2, gv - 2.2, gv + 9.2, 8, HZ4_KLINK, HZ4_STONE);
     cyl(32.0, -10.0, 6.5, gv + 9.0, gv + 9.6, 8, HZ4_STONE, HZ4_STONE_D);
     dome(32.0, -10.0, 6.1, gv + 9.6, 4.8, 8, 4, HZ4_COPPER, false);
     cyl(32.0, -10.0, 0.25, gv + 14.3, gv + 16.2, 6, HZ4_GOLD, HZ4_GOLD);
@@ -785,12 +786,12 @@ function HZ4_buildElteBtk(B) {
   // A2) Neo-Renaissance Main Building (4/A) Courtyard Facade Wing along E-N edge (u ∈ [25, 42], v ∈ [4, 24])
   {
     const bg = F.bdg(33.5, 14.0);
-    box(25.0, 42.0, 4.0, 24.0, bg - 0.2, bg + 15.2, HZ4_CREAM, HZ4_SLATE);
-    box(24.7, 42.3, 3.7, 24.3, bg - 0.2, bg + 3.4, HZ4_STONE_D, HZ4_STONE);
+    box(25.0, 42.0, 4.0, 24.0, bg - 2.4, bg + 15.2, HZ4_CREAM, HZ4_SLATE);
+    box(24.7, 42.3, 3.7, 24.3, bg - 2.4, bg + 3.4, HZ4_STONE_D, HZ4_STONE);
     box(24.6, 42.4, 3.6, 24.4, bg + 14.8, bg + 15.7, HZ4_STONE, HZ4_STONE_D);
     box(26.2, 40.8, 5.2, 22.8, bg + 15.7, bg + 18.2, HZ4_SLATE, HZ4_COPPER);
     // Projecting central library portico + classical pediment facing courtyard (-u)
-    box(24.1, 25.4, 9.5, 18.5, bg + 0.1, bg + 15.8, HZ4_STONE, HZ4_STONE_D);
+    box(24.1, 25.4, 9.5, 18.5, bg - 2.2, bg + 15.8, HZ4_STONE, HZ4_STONE_D);
     box(24.0, 25.2, 10.5, 17.5, bg + 15.8, bg + 17.4, HZ4_CREAM, HZ4_STONE);
     // Rhythmic tall recessed arched windows (HZ4_GLASS picks up Fresnel sky reflection in TRACK_FS)
     for (let k = 0; k < 4; k++) {
@@ -802,12 +803,14 @@ function HZ4_buildElteBtk(B) {
       }
     }
   }
-  // B) Inner courtyard wing stone arcade/balustrade trim along north wing (v = 23)
-  for (let i = 0; i < 6; i++) {
-    const au = -14.0 + i * 6.4;
-    const ag = F.bdg(au, 22.5);
-    box(au - 0.45, au + 0.45, 21.8, 22.8, ag + 0.10, ag + 4.4, HZ4_CREAM, HZ4_STONE);
-    box(au - 3.2, au + 3.2, 21.6, 23.0, ag + 4.4, ag + 5.0, HZ4_STONE, HZ4_STONE_D);
+  // B) Inner courtyard wing stone arcade/balustrade trim along north wing (v = 23) — uniform datum so lintels sit flush
+  {
+    const agBase = F.bdg(2.0, 22.5);
+    for (let i = 0; i < 6; i++) {
+      const au = -14.0 + i * 6.4;
+      box(au - 0.45, au + 0.45, 21.8, 22.8, agBase - 2.0, agBase + 4.4, HZ4_CREAM, HZ4_STONE);
+      box(au - 3.2, au + 3.2, 21.6, 23.0, agBase + 4.4, agBase + 5.0, HZ4_STONE, HZ4_STONE_D);
+    }
   }
 
   // Ornamental flowerbed ring around Trefort statue & student courtyard study tables
@@ -1068,25 +1071,24 @@ function HZ4_buildGellertCliff(B, demAt) {
   let seed = 19040924;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
-  // Steep craggy dolomite cliff buttresses & hillside rock outcrops immediately West of rakpart
-  for (let n = 3140; n <= 3880; n += 30) {
-    const eRoad = interpB(n) - 18.0;
+  // Natural stepped dolomite outcrops strictly between Sziklatemplom (3195) and Gellért Waterfall (3605),
+  // kept >= 26 m west of the shoreline so Szent Gellért rakpart, Rudas Baths, Erzsébet híd and Tabán stay clean.
+  for (let n = 3195; n <= 3605; n += 45) {
+    const eRoad = interpB(n) - 27.0 - rnd() * 5.0;
     const roadG = demAt(interpB(n) - 10, n);
     if (!isFinite(roadG)) continue;
     const f = B.frame(eRoad, n, -0.52);
     if (!f) continue;
-    const hBase = 16 + Math.sin(n * 0.017) * 5 + rnd() * 9;
-    // Lower cliff apron & sheer dolomite face rising steeply from rakpart edge
-    f.box(-9.0, 2.0, -16.0, 16.0, -1.5, hBase * 0.62, DOL_D, DOL_L);
-    f.box(-17.0, -5.5, -14.5, 14.5, hBase * 0.42, hBase * 1.15, DOL_L, DOL_D);
-    f.box(-26.0, -13.0, -12.0, 12.0, hBase * 0.85, hBase * 1.55, DOL_CREV, DOL_D);
-    // Projecting weathered limestone ribs along the steep cliff face
-    const spur = (rnd() - 0.5) * 8;
-    f.box(-5.5, 3.8, spur - 3.6, spur + 3.6, -1.0, hBase * 0.78, DOL_L, DOL_CREV);
-    // Cliffside deciduous & pine trees clinging to upper rock shelves
-    f.tree(-6.0, -6.5 + (rnd() - 0.5) * 4, 7.2 + rnd() * 2.4);
-    f.tree(-16.0, 6.0 + (rnd() - 0.5) * 4, 8.0 + rnd() * 2.6);
-    if (n % 60 === 20) f.tree(-23.0, (rnd() - 0.5) * 8, 8.6 + rnd() * 2.2);
+    const hBase = 4.5 + Math.sin(n * 0.017) * 1.8 + rnd() * 3.5;
+    // Tapered limestone/dolomite rock shelves hugging the hillside slope
+    f.box(-6.0, 1.5, -9.5, 9.5, -1.2, hBase * 0.65, DOL_D, DOL_L);
+    f.box(-12.5, -4.5, -7.5, 7.5, hBase * 0.35, hBase * 1.15, DOL_L, DOL_D);
+    if (rnd() > 0.35) {
+      const spur = (rnd() - 0.5) * 6.0;
+      f.box(-3.8, 2.5, spur - 2.8, spur + 2.8, -0.8, hBase * 0.52, DOL_L, DOL_CREV);
+    }
+    f.tree(-7.0, -4.5 + (rnd() - 0.5) * 4, 7.0 + rnd() * 2.2);
+    if (n % 90 < 45) f.tree(-14.0, 3.5 + (rnd() - 0.5) * 4, 7.8 + rnd() * 2.2);
   }
 
   // Gellért Sziklatemplom (Rock Church) stone cave entrance, terrace & glowing cliff cross at (20977, 3181)

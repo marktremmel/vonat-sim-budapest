@@ -1386,7 +1386,7 @@ export class RoadTraffic {
             const q = vp || this.place(v);
             const curY = (w.bridge === 3 && w.src && w.src.floorAt) ? w.src.floorAt(q.x, q.z)
               : (w.bridge && w.src && w.src.deckAt) ? w.src.deckAt(q.x, q.z)
-              : (this.surfaceAt ? this.surfaceAt(q.x, q.z) : (this.demAt ? this.demAt(q.x, q.z) : 105));
+                : (this.surfaceAt ? this.surfaceAt(q.x, q.z) : (this.demAt ? this.demAt(q.x, q.z) : 105));
             for (const o of this.obstacles) {
               if (o.y != null && isFinite(curY) && Math.abs(o.y - curY) > 3.2) continue;
               const dx = o.x - q.x, dn = o.n - q.z;
@@ -1609,14 +1609,25 @@ function rtPush(x, y, z, r, g, b) {
 // length] each. Filled by buildRoadTraffic; main.js turns them into particles.
 export const RT_SPRAY = { a: new Float32Array(48 * 8), n: 0 };
 
-export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt, models, snowy) {
+export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt, models, snowy, fleet = null) {
   RT_BUF.n = 0;
   RT_SPRAY.n = 0;
-  // Cars with a textured model (models/cars.json, tools/bake_models.py) are
-  // not built here: they go out as instances, one list per model, of
-  // [x, y, z, heading, length, atlas cell, 0, 0]. Only their lamps are drawn
-  // here, at night. Buses, lorries and bikes stay as they were.
+  // Cars with a textured model (models/cars.json & models/fleet.json) go out as
+  // instanced meshes into inst[] / fleetInst[]. Only night lamps & animated riders draw here.
   const inst = models ? models.map(() => []) : null;
+  const fleetInst = fleet ? fleet.map(() => []) : null;
+  const fleetIdx = (nm) => fleet ? fleet.findIndex(m => m.name === nm) : -1;
+  const smoothYaw = (v, tgtYaw) => {
+    if (v.blast) { if (v.yaw == null) v.yaw = tgtYaw - v.blast.rot; }
+    else if (v.yaw == null) v.yaw = tgtYaw;
+    else {
+      let dy = tgtYaw - v.yaw;
+      while (dy > Math.PI) dy -= 2 * Math.PI;
+      while (dy < -Math.PI) dy += 2 * Math.PI;
+      v.yaw += dy * 0.28;
+    }
+    return v.blast ? tgtYaw : v.yaw;
+  };
   const push = (p, col) => rtPush(p[0], p[1], -p[2], col[0], col[1], col[2]);
   const quad = (a, b, c, d, col) => {
     push(a, col); push(b, col); push(c, col);
@@ -1692,31 +1703,36 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         P(hl * 0.94, hw * 0.90, 0.03), P(-hl * 0.94, hw * 0.90, 0.03), [0.05, 0.05, 0.06]);
     }
 
-    if (inst && t.kind !== "bus" && t.kind !== "bus_artic" && t.kind !== "bike" && t.kind !== "scooter") {
+    if (inst && t.kind !== "bus" && t.kind !== "bus_artic" && t.kind !== "bike" && t.kind !== "scooter" && t.kind !== "biker") {
       if (v.mdl === undefined) {
-        const cand = [];
-        models.forEach((m, i) => { if (m.kinds.includes(t.kind)) cand.push(i); });
-        v.mdl = cand.length ? cand[(Math.random() * cand.length) | 0] : -1;
-        if (v.mdl >= 0) v.skinK = Math.random();
+        const useFleetPref = fleetInst && ((v.wi + (v.dir > 0 ? 1 : 0) + (t.cls || 0)) % 9 < 8);
+        if (useFleetPref) {
+          const fCand = [];
+          fleet.forEach((m, i) => { if (m.kinds.includes(t.kind)) fCand.push(i); });
+          if (fCand.length) {
+            v.mdl = fCand[(Math.random() * fCand.length) | 0];
+            v.useFleet = true;
+            // Highlight Budapest Yellow Taxi on ~24% of city cee_car_1
+            const isTaxi = fleet[v.mdl].name === "cee_car_1" && w0.cityTile && Math.random() < 0.24;
+            v.skinK = isTaxi ? 0.5 : (Math.random() < 0.50 ? 0.1 : 0.85);
+          }
+        }
+        if (v.mdl === undefined) {
+          const cand = [];
+          models.forEach((m, i) => { if (m.kinds.includes(t.kind)) cand.push(i); });
+          v.mdl = cand.length ? cand[(Math.random() * cand.length) | 0] : -1;
+          v.useFleet = false;
+          if (v.mdl >= 0) v.skinK = Math.random();
+        }
       }
       if (v.mdl >= 0) {
-        const m = models[v.mdl];
-        const pool = snowy && m.snow.length ? m.snow : m.skins;
+        const srcList = v.useFleet && fleet ? fleet : models;
+        const outInst = v.useFleet && fleetInst ? fleetInst : inst;
+        const m = srcList[v.mdl];
+        const pool = snowy && m.snow && m.snow.length ? m.snow : m.skins;
         const cell = pool[Math.min(pool.length - 1, (v.skinK * pool.length) | 0)];
-        const tgtYaw = Math.atan2(fx, fz);
-        // a thrown car: place() already turned it by blast.rot. (The smoothed
-        // yaw chased that turned heading and had blast.rot added again, so
-        // its spin fed on itself.)
-        if (v.blast) { if (v.yaw == null) v.yaw = tgtYaw - v.blast.rot; }
-        else if (v.yaw == null) v.yaw = tgtYaw;
-        else {
-          let dy = tgtYaw - v.yaw;
-          while (dy > Math.PI) dy -= 2 * Math.PI;
-          while (dy < -Math.PI) dy += 2 * Math.PI;
-          v.yaw += dy * 0.28;
-        }
-        const curYaw = v.blast ? tgtYaw : v.yaw;
-        inst[v.mdl].push(q.x, y, -q.z, curYaw, t.len, cell, 0, 0);
+        const curYaw = smoothYaw(v, Math.atan2(fx, fz));
+        outInst[v.mdl].push(q.x, y, -q.z, curYaw, t.len, cell, 0, 0);
         if (night > 0.05) {
           for (const sg of [-1, 1]) {
             quad(P(hl + 0.02, sg * hw * 0.62 - 0.16, 0.55), P(hl + 0.02, sg * hw * 0.62 + 0.16, 0.55),
@@ -1730,11 +1746,19 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
     }
 
     if (t.kind === "bike") {
-      // Detailed 3D MOL Bubi / commuter bicycle with octagonal spoked wheels, diamond/step-through frame, basket & 3D cyclist
+      // Detailed 3D MOL Bubi / commuter bicycle (3D baked model when available + animated 3D cyclist)
       const isBubi = (v.wi + (v.dir > 0 ? 1 : 0)) % 2 === 0;
       const FRAME = isBubi ? [0.48, 0.80, 0.14] : v.col;
       const JACKET = v.col, PANTS = [0.14, 0.16, 0.22], HELMET = isBubi ? [0.22, 0.24, 0.28] : [0.88, 0.90, 0.92];
       const RIM = [0.76, 0.78, 0.82], SKIN_C = [0.84, 0.66, 0.54], DARK_C = [0.16, 0.18, 0.20];
+      const bikeFi = !v.blast && fleetInst ? fleetIdx("bubi_bike") : -1;
+      const has3DBike = bikeFi >= 0;
+      if (has3DBike) {
+        const bm = fleet[bikeFi];
+        const bSkin = isBubi ? bm.skins[0] : bm.skins[1 + (v.wi % Math.max(1, bm.skins.length - 1))] ?? bm.skins[0];
+        const curYaw = smoothYaw(v, Math.atan2(fx, fz));
+        fleetInst[bikeFi].push(q.x, y, -q.z, curYaw, t.len, bSkin, 0, 0);
+      }
       const pBox = (a0, a1, c0, c1, u0, u1, col) => {
         quad(P(a0, c0, u0), P(a1, c0, u0), P(a1, c0, u1), P(a0, c0, u1), col);
         quad(P(a1, c1, u0), P(a0, c1, u0), P(a0, c1, u1), P(a1, c1, u1), col);
@@ -1742,28 +1766,29 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         quad(P(a0, c1, u0), P(a0, c0, u0), P(a0, c0, u1), P(a0, c1, u1), col);
         quad(P(a0, c0, u1), P(a1, c0, u1), P(a1, c1, u1), P(a0, c1, u1), col);
       };
-      for (const wx of [-0.56, 0.56]) {
-        for (let k = 0; k < 8; k++) {
-          const a0 = k * Math.PI * 0.25, a1 = (k + 1) * Math.PI * 0.25;
-          const x0o = wx + Math.cos(a0) * 0.31, z0o = 0.31 + Math.sin(a0) * 0.31;
-          const x1o = wx + Math.cos(a1) * 0.31, z1o = 0.31 + Math.sin(a1) * 0.31;
-          const x0i = wx + Math.cos(a0) * 0.24, z0i = 0.31 + Math.sin(a0) * 0.24;
-          const x1i = wx + Math.cos(a1) * 0.24, z1i = 0.31 + Math.sin(a1) * 0.24;
-          quad(P(x0i, -0.028, z0i), P(x0o, -0.028, z0o), P(x1o, -0.028, z1o), P(x1i, -0.028, z1i), TYRE);
-          quad(P(x1i, 0.028, z1i), P(x1o, 0.028, z1o), P(x0o, 0.028, z0o), P(x0i, 0.028, z0i), TYRE);
-          quad(P(x0o, -0.028, z0o), P(x0o, 0.028, z0o), P(x1o, 0.028, z1o), P(x1o, -0.028, z1o), TYRE);
-          if (k % 2 === 0) quad(P(x0i, -0.01, z0i), P(wx, -0.01, 0.31), P(wx, 0.01, 0.31), P(x0i, 0.01, z0i), RIM);
+      if (!has3DBike) {
+        for (const wx of [-0.56, 0.56]) {
+          for (let k = 0; k < 8; k++) {
+            const a0 = k * Math.PI * 0.25, a1 = (k + 1) * Math.PI * 0.25;
+            const x0o = wx + Math.cos(a0) * 0.31, z0o = 0.31 + Math.sin(a0) * 0.31;
+            const x1o = wx + Math.cos(a1) * 0.31, z1o = 0.31 + Math.sin(a1) * 0.31;
+            const x0i = wx + Math.cos(a0) * 0.24, z0i = 0.31 + Math.sin(a0) * 0.24;
+            const x1i = wx + Math.cos(a1) * 0.24, z1i = 0.31 + Math.sin(a1) * 0.24;
+            quad(P(x0i, -0.028, z0i), P(x0o, -0.028, z0o), P(x1o, -0.028, z1o), P(x1i, -0.028, z1i), TYRE);
+            quad(P(x1i, 0.028, z1i), P(x1o, 0.028, z1o), P(x0o, 0.028, z0o), P(x0i, 0.028, z0i), TYRE);
+            quad(P(x0o, -0.028, z0o), P(x0o, 0.028, z0o), P(x1o, 0.028, z1o), P(x1o, -0.028, z1o), TYRE);
+            if (k % 2 === 0) quad(P(x0i, -0.01, z0i), P(wx, -0.01, 0.31), P(wx, 0.01, 0.31), P(x0i, 0.01, z0i), RIM);
+          }
+          pBox(wx - 0.04, wx + 0.04, -0.04, 0.04, 0.27, 0.35, DARK_C);
         }
-        pBox(wx - 0.04, wx + 0.04, -0.04, 0.04, 0.27, 0.35, DARK_C);
+        pBox(-0.56, 0.36, -0.03, 0.03, 0.34, 0.72, FRAME);
+        pBox(-0.24, -0.15, -0.03, 0.03, 0.34, 0.84, FRAME);
+        pBox(-0.29, -0.14, -0.07, 0.07, 0.84, 0.89, DARK_C);
+        pBox(0.30, 0.38, -0.26, 0.26, 0.94, 0.99, DARK_C);
+        if (isBubi) pBox(0.42, 0.66, -0.15, 0.15, 0.72, 0.90, DARK_C);
+        pBox(0.62, 0.68, -0.04, 0.04, 0.78, 0.86, HEAD);
+        pBox(-0.84, -0.80, -0.04, 0.04, 0.48, 0.56, TAIL);
       }
-      // 3D bicycle frame, handlebars, saddle, basket & lights
-      pBox(-0.56, 0.36, -0.03, 0.03, 0.34, 0.72, FRAME);
-      pBox(-0.24, -0.15, -0.03, 0.03, 0.34, 0.84, FRAME);
-      pBox(-0.29, -0.14, -0.07, 0.07, 0.84, 0.89, DARK_C);
-      pBox(0.30, 0.38, -0.26, 0.26, 0.94, 0.99, DARK_C);
-      if (isBubi) pBox(0.42, 0.66, -0.15, 0.15, 0.72, 0.90, DARK_C);
-      pBox(0.62, 0.68, -0.04, 0.04, 0.78, 0.86, HEAD);
-      pBox(-0.84, -0.80, -0.04, 0.04, 0.48, 0.56, TAIL);
       // 3D animated 2-segment pedaling cyclist (or detached tumbling AI ragdoll when shoved)
       const drawAiRagdoll = (rr, rJacket, rPants, rHead) => {
         const rbBox = (lx0, lx1, ly0, ly1, lz0, lz1, col) => {
@@ -1813,10 +1838,18 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
     }
 
     if (t.kind === "scooter") {
-      // 3D Lime / Tier / Dott / Personal E-Scooter with octagonal wheels + full 3D standing rider + backpack & arms
+      // 3D Lime / Tier / Dott / Personal E-Scooter (baked 3D scooter when available + standing rider)
       const brand = (v.wi + (v.dir > 0 ? 1 : 0)) % 4;
       const SC_COL = brand === 0 ? [0.30, 0.82, 0.16] : brand === 1 ? [0.08, 0.64, 0.58] : brand === 2 ? [0.12, 0.48, 0.88] : [0.22, 0.23, 0.26];
       const JACKET = v.col, PANTS = [0.15, 0.17, 0.22], HEAD_C = [0.82, 0.66, 0.54], HAIR_C = [0.18, 0.14, 0.11], DARK_C = [0.14, 0.15, 0.17];
+      const scFi = !v.blast && fleetInst ? fleetIdx("escooter") : -1;
+      const has3DSc = scFi >= 0;
+      if (has3DSc) {
+        const sm = fleet[scFi];
+        const sSkin = sm.skins[brand === 0 ? 2 : brand === 1 ? 1 : 0] ?? sm.skins[0];
+        const curYaw = smoothYaw(v, Math.atan2(fx, fz));
+        fleetInst[scFi].push(q.x, y, -q.z, curYaw, t.len * 1.05, sSkin, 0, 0);
+      }
       const pBox = (a0, a1, c0, c1, u0, u1, col) => {
         quad(P(a0, c0, u0), P(a1, c0, u0), P(a1, c0, u1), P(a0, c0, u1), col);
         quad(P(a1, c1, u0), P(a0, c1, u0), P(a0, c1, u1), P(a1, c1, u1), col);
@@ -1824,25 +1857,26 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
         quad(P(a0, c1, u0), P(a0, c0, u0), P(a0, c0, u1), P(a0, c1, u1), col);
         quad(P(a0, c0, u1), P(a1, c0, u1), P(a1, c1, u1), P(a0, c1, u1), col);
       };
-      for (const wx of [-0.46, 0.46]) {
-        for (let k = 0; k < 8; k++) {
-          const a0 = k * Math.PI * 0.25, a1 = (k + 1) * Math.PI * 0.25;
-          const x0o = wx + Math.cos(a0) * 0.125, z0o = 0.125 + Math.sin(a0) * 0.125;
-          const x1o = wx + Math.cos(a1) * 0.125, z1o = 0.125 + Math.sin(a1) * 0.125;
-          const x0i = wx + Math.cos(a0) * 0.065, z0i = 0.125 + Math.sin(a0) * 0.065;
-          const x1i = wx + Math.cos(a1) * 0.065, z1i = 0.125 + Math.sin(a1) * 0.065;
-          quad(P(x0i, -0.032, z0i), P(x0o, -0.032, z0o), P(x1o, -0.032, z1o), P(x1i, -0.032, z1i), TYRE);
-          quad(P(x1i, 0.032, z1i), P(x1o, 0.032, z1o), P(x0o, 0.032, z0o), P(x0i, 0.032, z0i), TYRE);
-          quad(P(x0o, -0.032, z0o), P(x0o, 0.032, z0o), P(x1o, 0.032, z1o), P(x1o, -0.032, z1o), TYRE);
+      if (!has3DSc) {
+        for (const wx of [-0.46, 0.46]) {
+          for (let k = 0; k < 8; k++) {
+            const a0 = k * Math.PI * 0.25, a1 = (k + 1) * Math.PI * 0.25;
+            const x0o = wx + Math.cos(a0) * 0.125, z0o = 0.125 + Math.sin(a0) * 0.125;
+            const x1o = wx + Math.cos(a1) * 0.125, z1o = 0.125 + Math.sin(a1) * 0.125;
+            const x0i = wx + Math.cos(a0) * 0.065, z0i = 0.125 + Math.sin(a0) * 0.065;
+            const x1i = wx + Math.cos(a1) * 0.065, z1i = 0.125 + Math.sin(a1) * 0.065;
+            quad(P(x0i, -0.032, z0i), P(x0o, -0.032, z0o), P(x1o, -0.032, z1o), P(x1i, -0.032, z1i), TYRE);
+            quad(P(x1i, 0.032, z1i), P(x1o, 0.032, z1o), P(x0o, 0.032, z0o), P(x0i, 0.032, z0i), TYRE);
+            quad(P(x0o, -0.032, z0o), P(x0o, 0.032, z0o), P(x1o, 0.032, z1o), P(x1o, -0.032, z1o), TYRE);
+          }
+          pBox(wx - 0.04, wx + 0.04, -0.04, 0.04, 0.08, 0.17, [0.76, 0.78, 0.82]);
         }
-        pBox(wx - 0.04, wx + 0.04, -0.04, 0.04, 0.08, 0.17, [0.76, 0.78, 0.82]);
+        pBox(-0.48, 0.38, -0.11, 0.11, 0.11, 0.16, SC_COL);
+        pBox(0.28, 0.39, -0.03, 0.03, 0.16, 1.14, SC_COL);
+        pBox(0.26, 0.33, -0.22, 0.22, 1.12, 1.17, DARK_C);
+        pBox(0.36, 0.41, -0.03, 0.03, 1.02, 1.10, HEAD);
+        pBox(-0.52, -0.48, -0.03, 0.03, 0.14, 0.22, TAIL);
       }
-      // 3D footboard deck + angled steering column + T-bar + lamps
-      pBox(-0.48, 0.38, -0.11, 0.11, 0.11, 0.16, SC_COL);
-      pBox(0.28, 0.39, -0.03, 0.03, 0.16, 1.14, SC_COL);
-      pBox(0.26, 0.33, -0.22, 0.22, 1.12, 1.17, DARK_C);
-      pBox(0.36, 0.41, -0.03, 0.03, 1.02, 1.10, HEAD);
-      pBox(-0.52, -0.48, -0.03, 0.03, 0.14, 0.22, TAIL);
       if (v.blast && v.blast.rider) {
         const rr = v.blast.rider;
         const rbBox = (lx0, lx1, ly0, ly1, lz0, lz1, col) => {
@@ -1883,9 +1917,38 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
     }
 
     if (t.kind === "bus" || t.kind === "bus_artic") {
-      // Detailed low-floor BKK Mercedes Citaro / Solaris Urbino / Conecto G 18m (with true hinged articulation + flexing bellows)
       const isArtic = t.kind === "bus_artic";
       const isRegional = !w0 || !w0.cityTile || (w0.cls <= 1 && v.wi % 6 === 0);
+      const citaroFi = fleetInst ? fleetIdx("citaro_bus") : -1;
+      const ikarusFi = fleetInst ? fleetIdx("ikarus_bus") : -1;
+      if (!v.blast && fleetInst && (citaroFi >= 0 || ikarusFi >= 0)) {
+        const useIkarus = !isArtic && ikarusFi >= 0 && (citaroFi < 0 || (v.wi + (v.dir > 0 ? 1 : 0)) % 10 >= 7);
+        const useFi = useIkarus ? ikarusFi : (citaroFi >= 0 ? citaroFi : ikarusFi);
+        const fm = fleet[useFi];
+        const skin = isRegional ? (fm.skins[useIkarus ? 0 : 2] ?? fm.skins[0]) : fm.skins[0];
+        const curYaw = smoothYaw(v, Math.atan2(fx, fz));
+        if (isArtic && citaroFi >= 0) {
+          // Real 3D hinged articulated Citaro (lead + black accordion bellows + trailer)
+          fleetInst[citaroFi].push(q.x + fx * 4.6, y + 0.05, -(q.z + fz * 4.6), curYaw, 9.8, skin, 0, 0);
+          fleetInst[citaroFi].push(q.x - fx * 4.9, y + 0.05, -(q.z - fz * 4.9), curYaw, 8.6, skin, 0, 0);
+          for (const sgn of [-1, 1])
+            quad(P(-1.35, sgn * 1.04, 0.38), P(-0.05, sgn * 1.04, 0.38), P(-0.05, sgn * 1.04, 2.84), P(-1.35, sgn * 1.04, 2.84), [0.10, 0.11, 0.12]);
+          quad(P(-1.35, -1.04, 2.84), P(-0.05, -1.04, 2.84), P(-0.05, 1.04, 2.84), P(-1.35, 1.04, 2.84), [0.16, 0.17, 0.19]);
+        } else {
+          fleetInst[useFi].push(q.x, y + 0.05, -q.z, curYaw, 11.6, skin, 0, 0);
+        }
+        const bLen = isArtic ? 18.4 : 11.6;
+        if (night > 0.05) {
+          for (const sg of [-1, 1]) {
+            quad(P(bLen * 0.505, sg * 0.85 - 0.16, 0.55), P(bLen * 0.505, sg * 0.85 + 0.16, 0.55),
+              P(bLen * 0.505, sg * 0.85 + 0.16, 0.78), P(bLen * 0.505, sg * 0.85 - 0.16, 0.78), HEAD);
+            quad(P(-bLen * 0.505, sg * 0.90 + 0.14, 0.62), P(-bLen * 0.505, sg * 0.90 - 0.14, 0.62),
+              P(-bLen * 0.505, sg * 0.90 - 0.14, 0.96), P(-bLen * 0.505, sg * 0.90 + 0.14, 0.96), TAIL);
+          }
+        }
+        continue;
+      }
+      // Detailed low-floor BKK Mercedes Citaro / Solaris Urbino / Conecto G 18m (with true hinged articulation + flexing bellows)
       const isArriva = !isRegional && ((v.wi + (v.dir > 0 ? 0 : 1)) % 3 === 0);
       const busCol = isRegional ? [0.92, 0.72, 0.12] : [0.07, 0.56, 0.88];
       const beltCol = isArriva ? [0.08, 0.24, 0.44] : busCol;
@@ -2236,7 +2299,7 @@ export function buildRoadTraffic(rt, camX, camZ, demAt, night, reach, surfaceAt,
       }
     }
   }
-  return { verts: RT_BUF.v.subarray(0, RT_BUF.n), cols: RT_BUF.c.subarray(0, RT_BUF.n), count: RT_BUF.n / 3, inst };
+  return { verts: RT_BUF.v.subarray(0, RT_BUF.n), cols: RT_BUF.c.subarray(0, RT_BUF.n), count: RT_BUF.n / 3, inst, fleetInst };
 }
 
 // ----------------------------------------------------------- river traffic
@@ -2387,9 +2450,10 @@ export class RiverTraffic {
 
 const RIVER_BUF = { V: new FBuf(1 << 14), C: new FBuf(1 << 14) };
 
-export function buildRiverTraffic(rt, camX, camZ, waterY, night) {
+export function buildRiverTraffic(rt, camX, camZ, waterY, night, fleet = null, fleetInst = null) {
   const V = RIVER_BUF.V.reset(), C = RIVER_BUF.C.reset();
   if (!rt || !rt.lane) return { verts: new Float32Array(0), cols: new Float32Array(0), count: 0 };
+  const fleetIdx = (nm) => fleet ? fleet.findIndex(m => m.name === nm) : -1;
   const push = (p, col) => { V.push(p[0], p[1], -p[2]); C.push(col[0], col[1], col[2]); };
   const quad = (a, b, c, d, col) => {
     push(a, col); push(b, col); push(c, col);
@@ -2407,72 +2471,82 @@ export function buildRiverTraffic(rt, camX, camZ, waterY, night) {
     const fx = q.fx, fz = q.fz, rx = -fz, rz = fx;
     const P = (along, across, up) => [
       q.x + fx * along + rx * across, waterY + up, q.z + fz * along + rz * across];
-    // hull: a shallow box with a raked bow, sitting low in the water
     const draft = -0.7, free = t.kind === "launch" ? 0.9 : 1.9;
     const bow = hl - t.len * 0.10;
-    for (const sgn of [-1, 1]) {
-      quad(P(-hl, sgn * hw, draft), P(bow, sgn * hw, draft),
-        P(bow, sgn * hw, free), P(-hl, sgn * hw, free), t.kind === "cruise" ? WHITE : HULL);
-      quad(P(bow, sgn * hw, draft), P(hl, sgn * hw * 0.25, draft),
-        P(hl, sgn * hw * 0.25, free), P(bow, sgn * hw, free), t.kind === "cruise" ? WHITE : HULL);
-    }
-    quad(P(-hl, -hw, draft), P(bow, -hw, draft), P(bow, hw, draft), P(-hl, hw, draft), HULL);
-    quad(P(-hl, -hw, free), P(bow, -hw, free), P(bow, hw, free), P(-hl, hw, free), DECK);
-    quad(P(bow, -hw, free), P(hl, -hw * 0.25, free), P(hl, hw * 0.25, free), P(bow, hw, free), DECK);
-    quad(P(-hl, -hw, draft), P(-hl, hw, draft), P(-hl, hw, free), P(-hl, -hw, free), HULL);
-
-    if (t.kind === "cruise") {
-      // three decks of cabins, a long window band on each
-      for (let d = 0; d < 3; d++) {
-        const y0 = free + d * 2.5, y1 = y0 + 2.5;
-        for (const sgn of [-1, 1]) {
-          quad(P(-hl * 0.94, sgn * hw * 0.96, y0), P(hl * 0.86, sgn * hw * 0.96, y0),
-            P(hl * 0.86, sgn * hw * 0.96, y0 + 0.7), P(-hl * 0.94, sgn * hw * 0.96, y0 + 0.7), WHITE);
-          quad(P(-hl * 0.94, sgn * hw * 0.96, y0 + 0.7), P(hl * 0.86, sgn * hw * 0.96, y0 + 0.7),
-            P(hl * 0.86, sgn * hw * 0.96, y0 + 1.9), P(-hl * 0.94, sgn * hw * 0.96, y0 + 1.9), WIN);
-          quad(P(-hl * 0.94, sgn * hw * 0.96, y0 + 1.9), P(hl * 0.86, sgn * hw * 0.96, y0 + 1.9),
-            P(hl * 0.86, sgn * hw * 0.96, y1), P(-hl * 0.94, sgn * hw * 0.96, y1), WHITE);
+    let drew3D = false;
+    if (fleet && fleetInst) {
+      const yaw = Math.atan2(fx, fz);
+      if (t.kind === "cruise") {
+        const fi = fleetIdx("ship_cruise");
+        if (fi >= 0) { fleetInst[fi].push(q.x, waterY - 0.35, -q.z, yaw, t.len, fleet[fi].skins[0], 0, 0); drew3D = true; }
+      } else if (t.kind === "cargo") {
+        const fi = fleetIdx("ship_cargo");
+        if (fi >= 0) { fleetInst[fi].push(q.x, waterY - 0.35, -q.z, yaw, t.len, fleet[fi].skins[0], 0, 0); drew3D = true; }
+      } else if (t.kind === "convoy") {
+        const fiB = fleetIdx("ship_convoy"), fiT = fleetIdx("ship_tug");
+        if (fiB >= 0 && fiT >= 0) {
+          fleetInst[fiB].push(q.x + fx * t.len * 0.11, waterY - 0.35, -(q.z + fz * t.len * 0.11), yaw, t.len * 0.78, fleet[fiB].skins[0], 0, 0);
+          fleetInst[fiT].push(q.x - fx * hl * 0.72, waterY - 0.30, -(q.z - fz * hl * 0.72), yaw, t.len * 0.25, fleet[fiT].skins[0], 0, 0);
+          drew3D = true;
         }
-        for (const ee of [-hl * 0.94, hl * 0.86])
-          quad(P(ee, -hw * 0.96, y0), P(ee, hw * 0.96, y0),
-            P(ee, hw * 0.96, y1), P(ee, -hw * 0.96, y1), WHITE);
-        quad(P(-hl * 0.94, -hw * 0.96, y1), P(hl * 0.86, -hw * 0.96, y1),
-          P(hl * 0.86, hw * 0.96, y1), P(-hl * 0.94, hw * 0.96, y1), WHITE);
+      } else {
+        const fi = fleetIdx((sh.seed % 2) === 0 ? "ship_launch" : "ship_sail");
+        if (fi >= 0) { fleetInst[fi].push(q.x, waterY - 0.25, -q.z, yaw, t.len, fleet[fi].skins[0], 0, 0); drew3D = true; }
       }
-    } else if (t.kind === "convoy" || t.kind === "cargo") {
-      // open holds with coamings, and the wheelhouse right aft
-      const hold = free + 1.5;
-      for (const sgn of [-1, 1])
-        quad(P(-hl * 0.72, sgn * hw * 0.92, free), P(hl * 0.80, sgn * hw * 0.92, free),
-          P(hl * 0.80, sgn * hw * 0.92, hold), P(-hl * 0.72, sgn * hw * 0.92, hold), RUST);
-      for (const ee of [-hl * 0.72, hl * 0.80])
-        quad(P(ee, -hw * 0.92, free), P(ee, hw * 0.92, free),
-          P(ee, hw * 0.92, hold), P(ee, -hw * 0.92, hold), RUST);
-      const laden = (sh.seed % 3) !== 0;
-      quad(P(-hl * 0.70, -hw * 0.88, laden ? hold - 0.25 : free + 0.2),
-        P(hl * 0.78, -hw * 0.88, laden ? hold - 0.25 : free + 0.2),
-        P(hl * 0.78, hw * 0.88, laden ? hold - 0.25 : free + 0.2),
-        P(-hl * 0.70, hw * 0.88, laden ? hold - 0.25 : free + 0.2),
-        laden ? [0.28, 0.24, 0.18] : [0.14, 0.13, 0.12]);
-      // wheelhouse
-      const wx0 = -hl * 0.96, wx1 = -hl * 0.76;
+    }
+    if (!drew3D) {
+      // hull: a shallow box with a raked bow, sitting low in the water
       for (const sgn of [-1, 1]) {
-        quad(P(wx0, sgn * 2.4, free), P(wx1, sgn * 2.4, free),
-          P(wx1, sgn * 2.4, free + 1.2), P(wx0, sgn * 2.4, free + 1.2), WHITE);
-        quad(P(wx0, sgn * 2.4, free + 1.2), P(wx1, sgn * 2.4, free + 1.2),
-          P(wx1, sgn * 2.4, free + 3.0), P(wx0, sgn * 2.4, free + 3.0), WIN);
+        quad(P(-hl, sgn * hw, draft), P(bow, sgn * hw, draft),
+          P(bow, sgn * hw, free), P(-hl, sgn * hw, free), t.kind === "cruise" ? WHITE : HULL);
+        quad(P(bow, sgn * hw, draft), P(hl, sgn * hw * 0.25, draft),
+          P(hl, sgn * hw * 0.25, free), P(bow, sgn * hw, free), t.kind === "cruise" ? WHITE : HULL);
       }
-      for (const ee of [wx0, wx1])
-        quad(P(ee, -2.4, free), P(ee, 2.4, free), P(ee, 2.4, free + 3.0), P(ee, -2.4, free + 3.0), WHITE);
-      quad(P(wx0, -2.4, free + 3.0), P(wx1, -2.4, free + 3.0),
-        P(wx1, 2.4, free + 3.0), P(wx0, 2.4, free + 3.0), WHITE);
-    } else {
-      // a launch: a cabin and not much else
-      for (const sgn of [-1, 1])
-        quad(P(-2.2, sgn * hw * 0.8, free), P(2.2, sgn * hw * 0.8, free),
-          P(2.2, sgn * hw * 0.8, free + 1.5), P(-2.2, sgn * hw * 0.8, free + 1.5), WIN);
-      quad(P(-2.2, -hw * 0.8, free + 1.5), P(2.2, -hw * 0.8, free + 1.5),
-        P(2.2, hw * 0.8, free + 1.5), P(-2.2, hw * 0.8, free + 1.5), WHITE);
+      quad(P(-hl, -hw, draft), P(bow, -hw, draft), P(bow, hw, draft), P(-hl, hw, draft), HULL);
+      quad(P(-hl, -hw, free), P(bow, -hw, free), P(bow, hw, free), P(-hl, hw, free), DECK);
+      quad(P(bow, -hw, free), P(hl, -hw * 0.25, free), P(hl, hw * 0.25, free), P(bow, hw, free), DECK);
+      quad(P(-hl, -hw, draft), P(-hl, hw, draft), P(-hl, hw, free), P(-hl, -hw, free), HULL);
+      if (t.kind === "cruise") {
+        for (let d = 0; d < 3; d++) {
+          const y0 = free + d * 2.5, y1 = y0 + 2.5;
+          for (const sgn of [-1, 1]) {
+            quad(P(-hl * 0.94, sgn * hw * 0.96, y0), P(hl * 0.86, sgn * hw * 0.96, y0),
+              P(hl * 0.86, sgn * hw * 0.96, y0 + 0.7), P(-hl * 0.94, sgn * hw * 0.96, y0 + 0.7), WHITE);
+            quad(P(-hl * 0.94, sgn * hw * 0.96, y0 + 0.7), P(hl * 0.86, sgn * hw * 0.96, y0 + 0.7),
+              P(hl * 0.86, sgn * hw * 0.96, y0 + 1.9), P(-hl * 0.94, sgn * hw * 0.96, y0 + 1.9), WIN);
+            quad(P(-hl * 0.94, sgn * hw * 0.96, y0 + 1.9), P(hl * 0.86, sgn * hw * 0.96, y0 + 1.9),
+              P(hl * 0.86, sgn * hw * 0.96, y1), P(-hl * 0.94, sgn * hw * 0.96, y1), WHITE);
+          }
+          for (const ee of [-hl * 0.94, hl * 0.86])
+            quad(P(ee, -hw * 0.96, y0), P(ee, hw * 0.96, y0), P(ee, hw * 0.96, y1), P(ee, -hw * 0.96, y1), WHITE);
+          quad(P(-hl * 0.94, -hw * 0.96, y1), P(hl * 0.86, -hw * 0.96, y1), P(hl * 0.86, hw * 0.96, y1), P(-hl * 0.94, hw * 0.96, y1), WHITE);
+        }
+      } else if (t.kind === "convoy" || t.kind === "cargo") {
+        const hold = free + 1.5;
+        for (const sgn of [-1, 1])
+          quad(P(-hl * 0.72, sgn * hw * 0.92, free), P(hl * 0.80, sgn * hw * 0.92, free),
+            P(hl * 0.80, sgn * hw * 0.92, hold), P(-hl * 0.72, sgn * hw * 0.92, hold), RUST);
+        for (const ee of [-hl * 0.72, hl * 0.80])
+          quad(P(ee, -hw * 0.92, free), P(ee, hw * 0.92, free), P(ee, hw * 0.92, hold), P(ee, -hw * 0.92, hold), RUST);
+        const laden = (sh.seed % 3) !== 0;
+        quad(P(-hl * 0.70, -hw * 0.88, laden ? hold - 0.25 : free + 0.2),
+          P(hl * 0.78, -hw * 0.88, laden ? hold - 0.25 : free + 0.2),
+          P(hl * 0.78, hw * 0.88, laden ? hold - 0.25 : free + 0.2),
+          P(-hl * 0.70, hw * 0.88, laden ? hold - 0.25 : free + 0.2),
+          laden ? [0.28, 0.24, 0.18] : [0.14, 0.13, 0.12]);
+        const wx0 = -hl * 0.96, wx1 = -hl * 0.76;
+        for (const sgn of [-1, 1]) {
+          quad(P(wx0, sgn * 2.4, free), P(wx1, sgn * 2.4, free), P(wx1, sgn * 2.4, free + 1.2), P(wx0, sgn * 2.4, free + 1.2), WHITE);
+          quad(P(wx0, sgn * 2.4, free + 1.2), P(wx1, sgn * 2.4, free + 1.2), P(wx1, sgn * 2.4, free + 3.0), P(wx0, sgn * 2.4, free + 3.0), WIN);
+        }
+        for (const ee of [wx0, wx1])
+          quad(P(ee, -2.4, free), P(ee, 2.4, free), P(ee, 2.4, free + 3.0), P(ee, -2.4, free + 3.0), WHITE);
+        quad(P(wx0, -2.4, free + 3.0), P(wx1, -2.4, free + 3.0), P(wx1, 2.4, free + 3.0), P(wx0, 2.4, free + 3.0), WHITE);
+      } else {
+        for (const sgn of [-1, 1])
+          quad(P(-2.2, sgn * hw * 0.8, free), P(2.2, sgn * hw * 0.8, free), P(2.2, sgn * hw * 0.8, free + 1.5), P(-2.2, sgn * hw * 0.8, free + 1.5), WIN);
+        quad(P(-2.2, -hw * 0.8, free + 1.5), P(2.2, -hw * 0.8, free + 1.5), P(2.2, hw * 0.8, free + 1.5), P(-2.2, hw * 0.8, free + 1.5), WHITE);
+      }
     }
     // navigation lights: green to starboard, red to port, as they must be
     const lz = free + (t.kind === "cruise" ? 7.6 : 3.2);
@@ -2497,6 +2571,11 @@ export function buildRiverTraffic(rt, camX, camZ, waterY, night) {
     const cx = f.x + f.nx * f.halfW * f.u, cz = f.z + f.nz * f.halfW * f.u;
     const fx = f.nx * f.dir, fz = f.nz * f.dir, rx = -fz, rz = fx;
     const P = (a2, b2, u2) => [cx + fx * a2 + rx * b2, waterY + u2, cz + fz * a2 + rz * b2];
+    const fiF = fleetInst ? fleetIdx("ship_ferry") : -1;
+    if (fiF >= 0) {
+      fleetInst[fiF].push(cx, waterY - 0.25, -cz, Math.atan2(fx, fz), 28.0, fleet[fiF].skins[0], 0, 0);
+      continue;
+    }
     const hl = 17, hw = 5.4, free = 1.3;
     for (const sgn of [-1, 1]) {
       quad(P(-hl, sgn * hw, -0.5), P(hl, sgn * hw, -0.5),

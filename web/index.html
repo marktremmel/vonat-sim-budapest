@@ -319,16 +319,20 @@
   #tramBar button.bkk-m1.on{background:#f5c71a;color:#221800}
   #tramBar button.bkk-m2{border-color:rgba(227,30,36,.65);background:rgba(56,12,14,.92);color:#ffd4d6}
   #tramBar button.bkk-m2.on{background:#e31e24;color:#fff}
+  #tramBar button.bkk-m3{border-color:rgba(0,92,169,.75);background:rgba(8,28,54,.92);color:#cce8ff}
+  #tramBar button.bkk-m3.on{background:#005ca9;color:#fff}
   #tramBar button.bkk-m4{border-color:rgba(0,153,90,.65);background:rgba(8,46,28,.92);color:#c2ffe3}
   #tramBar button.bkk-m4.on{background:#00995a;color:#fff}
   #tramBar .sep{width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 4px}
+  #tramBar button.bkk-shift{border-color:rgba(240,180,41,.7);background:rgba(160,110,16,.92);color:#fff6d6;padding:0 9px;cursor:pointer}
+  #tramBar button.bkk-shift:hover{background:#f0b429;color:#1a1204}
   #tramBar button.x{color:#cdd;border-color:rgba(160,200,215,.3);background:rgba(20,34,44,.9);padding:0 8px}
-  #carBar{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:9;display:none;gap:4px;align-items:center;
-    padding:5px 8px;background:rgba(8,16,22,.82);border:1px solid rgba(110,190,235,.45);border-radius:8px;flex-wrap:wrap;max-width:94vw}
+  #carBar{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:9;display:none;gap:3px;align-items:center;
+    padding:4px 7px;background:rgba(8,16,22,.82);border:1px solid rgba(110,190,235,.45);border-radius:8px;flex-wrap:nowrap;white-space:nowrap;max-width:96vw;overflow-x:auto}
   #carBar.on{display:flex} body.photo #carBar{display:none}
-  #carBar b{font:600 10px "IBM Plex Sans",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#9ed8ff;margin-right:4px}
-  #carBar button{min-height:32px;border-radius:5px;border:1px solid rgba(110,190,235,.35);background:rgba(18,32,44,.92);color:#e4f4ff;
-    font:600 12px "IBM Plex Sans",sans-serif;touch-action:manipulation;padding:0 8px;cursor:pointer}
+  #carBar b{font:600 10px "IBM Plex Sans",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#9ed8ff;margin-right:3px}
+  #carBar button{min-height:28px;border-radius:5px;border:1px solid rgba(110,190,235,.35);background:rgba(18,32,44,.92);color:#e4f4ff;
+    font:600 11px "IBM Plex Sans",sans-serif;touch-action:manipulation;padding:0 6px;cursor:pointer;white-space:nowrap}
   #carBar button.on{background:#3da9fc;color:#05131f}
   #carBar button.bkk-bus{border-color:rgba(0,159,227,.55);background:rgba(10,36,56,.92);color:#ccefff}
   #carBar button.bkk-bus.on{background:#009fe3;color:#fff}
@@ -336,6 +340,8 @@
   #carBar button.bkk-trol.on{background:#d4262e;color:#fff}
   #carBar button.bkk-micro{border-color:rgba(122,204,36,.55);background:rgba(20,44,14,.92);color:#e6ffd1}
   #carBar button.bkk-micro.on{background:#7acc24;color:#0b1a04}
+  #carBar button.bkk-stunt{border-color:rgba(63,203,210,.7);background:rgba(12,62,72,.92);color:#cffafe}
+  #carBar button.bkk-stunt:hover{background:#3fcbd2;color:#051a20}
   #carBar .sep{width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 3px}
   #carBar button.x{color:#cdd;border-color:rgba(160,200,215,.3);background:rgba(20,34,44,.9);padding:0 8px}
   #fpsBox{position:absolute;left:8px;bottom:54px;z-index:47;display:none;padding:2px 7px;border-radius:4px;background:rgba(8,16,22,.7);
@@ -860,13 +866,21 @@
     st.cab = true;              // (the hero switched the desk off and nothing put it back)
   };
   window.__toCab = toCab;       // Esc from every mode comes back here (input.js)
+  const setCurFpv = (st, fpv) => {
+    if (!st) return false;
+    if (st.tram) { st.tram.out = !fpv; st.yaw = fpv ? 0 : 0.35; st.pitch = fpv ? -0.04 : -0.10; st.zoom = 1; return true; }
+    if (st.car && st.car.active) { st.car.cockpit = fpv; st.yaw = 0; st.pitch = fpv ? -0.02 : -0.10; st.zoom = 1; return true; }
+    if (st.plane && st.plane.active) { st.plane.cockpit = fpv; st.yaw = 0; st.pitch = 0; st.zoom = 1; return true; }
+    if (st.person && st.person.active) { st.person.firstPerson = fpv; st.zoom = 1; return true; }
+    return false;
+  };
   const act = {
-    cab: toCab,
+    cab: () => { const st = S(); if (setCurFpv(st, true)) return; toCab(); },
     tour: () => { const st = S(); if (!st) return; if (st.tour) { toCab(); return; }
                   toCab(); st.manual = false; if (window.SIM) SIM.driver.auto = true;
                   st.tour = { t: 0, i: -1 }; },
-    passenger: () => { const st = S(); if (st && st.passenger) return; toCab(); key("KeyY"); },
-    chase: () => { toCab(); const st = S(); if (st) st.follow = true; },
+    passenger: () => { const st = S(); if (setCurFpv(st, true)) return; if (st && st.passenger) return; toCab(); key("KeyY"); },
+    chase: () => { const st = S(); if (setCurFpv(st, false)) return; toCab(); if (st) st.follow = true; },
     free: () => { const st = S(); if (st && st.fly) return; toCab(); key("KeyC", true); },
     plane: () => { const st = S(); if (st && st.plane && st.plane.active) return; toCab(); key("KeyP", true); },
     drone: () => { const st = S(); if (st && st.drone && st.drone.active) return; toCab(); key("KeyD", true); },

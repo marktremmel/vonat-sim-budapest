@@ -1,0 +1,303 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+
+console.log("=== VERIFYING RUN 9.5: VISUAL QA & BUGFIX PASS ===");
+
+const DIST_DIR = path.resolve(process.cwd(), "dist");
+const DOCS_DIR = path.resolve(process.cwd(), "docs");
+const ARTIFACT_DIR = "/Users/marktremmel/.gemini/antigravity/brain/1e8447ef-ccdc-439f-a31e-f558178ed8e1";
+fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
+const HTTP_PORT = 18771;
+const CDP_PORT = 9271;
+const userDataDir = `/tmp/chrome-test-run95-${Date.now()}`;
+fs.mkdirSync(userDataDir, { recursive: true });
+
+const server = http.createServer((req, res) => {
+  const rawPath = decodeURIComponent(req.url.split("?")[0]);
+  const reqPath = rawPath === "/" ? "/szob-fele.html" : rawPath;
+  if (reqPath === "/favicon.ico") { res.writeHead(204); res.end(); return; }
+  let filePath = null;
+  if (reqPath.startsWith("/docs/")) {
+    const candidate = path.resolve(DOCS_DIR, reqPath.slice("/docs/".length));
+    if (candidate.startsWith(DOCS_DIR + path.sep)) filePath = candidate;
+  } else {
+    const candidate = path.resolve(DIST_DIR, reqPath.replace(/^\/+/, ""));
+    if (candidate === DIST_DIR || candidate.startsWith(DIST_DIR + path.sep)) filePath = candidate;
+  }
+  if (!filePath || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    res.writeHead(404); res.end("Not found: " + reqPath); return;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const types = {
+    ".html": "text/html", ".js": "application/javascript", ".json": "application/json",
+    ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp",
+    ".bin": "audio/octet-stream", ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".css": "text/css"
+  };
+  res.writeHead(200, { "Content-Type": types[ext] || "application/octet-stream", "Cache-Control": "no-store" });
+  fs.createReadStream(filePath).pipe(res);
+});
+
+let chrome = null, ws = null;
+try {
+  await new Promise(r => server.listen(HTTP_PORT, r));
+  console.log(`HTTP server on http://127.0.0.1:${HTTP_PORT}`);
+
+  const chromeArgs = [
+    "--headless=new", `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userDataDir}`,
+    "--use-gl=angle", "--use-angle=metal", "--window-size=1280,800", "about:blank"
+  ];
+  chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", chromeArgs);
+
+  const startUrl = `http://127.0.0.1:${HTTP_PORT}/szob-fele.html?line=line70`;
+  let tab = null;
+  for (let i = 0; i < 40; i++) {
+    await new Promise(r => setTimeout(r, 250));
+    try {
+      const listRes = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`);
+      if (listRes.ok) {
+        const list = await listRes.json();
+        tab = list.find(t => t.type === "page" && t.webSocketDebuggerUrl);
+        if (tab) break;
+      }
+      const tabRes = await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?about:blank`, { method: "PUT" });
+      if (tabRes.ok) { tab = await tabRes.json(); break; }
+    } catch {}
+  }
+  if (!tab || !tab.webSocketDebuggerUrl) throw new Error("Failed to connect to Chrome tab CDP");
+
+  ws = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+
+  let msgId = 1;
+  const callbacks = new Map(), errors = [], warnings = [];
+  ws.onmessage = (evt) => {
+    const msg = JSON.parse(evt.data);
+    if (msg.method === "Runtime.exceptionThrown") {
+      const d = msg.params?.exceptionDetails;
+      errors.push(`Exception: ${d?.text || ""} ${d?.exception?.description || ""}`);
+    } else if (msg.method === "Runtime.consoleAPICalled") {
+      const type = msg.params?.type;
+      const text = (msg.params?.args || []).map(a => a.value ?? a.description ?? "").join(" ");
+      if (type === "error" || /GL_INVALID|shader|COMPILE|OUT_OF_MEMORY/i.test(text)) errors.push(`Console[${type}]: ${text}`);
+      else if (type === "warning" && /GL_|WebGL|shader/i.test(text)) warnings.push(`Warn: ${text}`);
+    } else if (msg.method === "Log.entryAdded") {
+      const e = msg.params?.entry;
+      if (e && (e.level === "error" || /GL_INVALID|WebGL|shader/i.test(e.text || ""))) errors.push(`Log[${e.level}]: ${e.text}`);
+    }
+    if (callbacks.has(msg.id)) {
+      const cb = callbacks.get(msg.id); callbacks.delete(msg.id);
+      if (msg.error) cb.reject(msg.error); else cb.resolve(msg.result);
+    }
+  };
+  function send(method, params = {}) {
+    const id = msgId++;
+    return new Promise((resolve, reject) => { callbacks.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })); });
+  }
+  async function waitBoot() {
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      const res = await send("Runtime.evaluate", { expression: "Boolean(window.SIM && window.SIM.state && window.SIM.solids)" });
+      if (res?.result?.value) {
+        await new Promise(r => setTimeout(r, 1800));
+        console.log("Booted line70");
+        return;
+      }
+    }
+    throw new Error("Game failed to boot");
+  }
+  async function prepClean(day = 172, hour = 15.6) {
+    return send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `(() => {
+        if (window.__toggleMenu) window.__toggleMenu(false);
+        if (window.__setBare) window.__setBare(2);
+        const s = window.SIM.state;
+        s.menu = false; s.paused = false; s.sharp = 1.4; s.dynRes = 1.0; s.resT = -999;
+        s.hour = ${hour}; s.day = ${day}; s.wxChanging = false;
+        if (window.__setWeather) window.__setWeather("derult");
+        s.fog = 0.5; s.danube = 0; s.messages = []; s.map = false;
+        const m = document.getElementById("menu"); if (m) m.style.display = "none";
+        const p = document.getElementById("panel"); if (p) p.style.display = "none";
+        const mm = document.getElementById("minimap"); if (mm) mm.style.display = "none";
+        return true;
+      })()`
+    });
+  }
+  async function waitCityTiles() {
+    const t0 = Date.now();
+    while (Date.now() - t0 < 8000) {
+      await new Promise(r => setTimeout(r, 300));
+      const st = await send("Runtime.evaluate", {
+        returnByValue: true,
+        expression: `(() => {
+          window.SIM.tick(performance.now());
+          const c = window.SIM.city ? window.SIM.city() : null;
+          return { pending: c ? c.pending.size : 0, queue: c ? c.queue.length : 0 };
+        })()`
+      });
+      const v = st?.result?.value;
+      if (Date.now() - t0 >= 1600 && v && v.pending === 0 && v.queue === 0) break;
+    }
+    await new Promise(r => setTimeout(r, 350));
+  }
+  async function lookAt(ex, ey, en, tx, ty, tn) {
+    return send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `(() => {
+        const s = window.SIM.state;
+        s.mode = 3; s.car = null; s.plane = null; s.tram = null;
+        if (s.person) s.person.active = false;
+        const dx = ${tx} - ${ex}, dn = ${tn} - ${en}, dy = ${ty} - ${ey};
+        s.fly = { p: [${ex}, ${ey}, -${en}], speed: 0 };
+        s.yaw = Math.atan2(dx, dn);
+        s.pitch = Math.atan2(dy, Math.hypot(dx, dn));
+        s.fov = 56;
+        window.SIM.step(10, 40);
+        window.SIM.tick(performance.now());
+        return { glErr: window.SIM.glError ? window.SIM.glError() : -1 };
+      })()`
+    });
+  }
+  async function capture(name) {
+    const res = await send("Page.captureScreenshot", { format: "jpeg", quality: 92 });
+    const out = path.join(ARTIFACT_DIR, name);
+    fs.writeFileSync(out, Buffer.from(res.data, "base64"));
+    console.log(`Saved ${out}`);
+  }
+
+  await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await send("Page.navigate", { url: startUrl });
+  await waitBoot();
+  await prepClean(172, 15.6);
+
+  // 1. Player Budapest Taxi + nearby road traffic closeup (proving crisp wheels, 0 torn mesh, facing forward)
+  const carRes = await send("Runtime.evaluate", {
+    returnByValue: true,
+    expression: `(() => {
+      const btn = document.querySelector('button[data-mode="car"]');
+      if (btn) btn.click();
+      const s = window.SIM.state;
+      // Place player Taxi (vehIdx=4, cee_car_1 skin 1) facing NE along Rákóczi út (21750, 4240)
+      if (s.car) {
+        s.car.vehIdx = 4; // Budapest Yellow Taxi (traffic_car_pack Car_1)
+        s.car.x = 21752; s.car.n = 4236;
+        const g = window.SIM.demAt ? window.SIM.demAt(s.car.x, s.car.n) : 104.5;
+        s.car.y = g; s.car.yaw = 1.25; s.car.v = 0; s.car.cockpit = false;
+      }
+      s.yaw = 2.45; s.pitch = -0.22; s.zoom = 0.80; s.fov = 52;
+      window.SIM.step(20, 40);
+      window.SIM.tick(performance.now());
+      return { hasCar: !!(s.car && s.car.active), vehIdx: s.car?.vehIdx, fleetN: window.__trams ? -1 : -1 };
+    })()`
+  });
+  console.log("Shot 1 Taxi+traffic:", JSON.stringify(carRes?.result?.value));
+  await waitCityTiles();
+  await capture("run95_1_cars_traffic.jpg");
+
+  // 2. BKK Bus (7E) upright in right-hand street lane, following OSM street (never cutting through buildings)
+  const busRes = await send("Runtime.evaluate", {
+    returnByValue: true,
+    expression: `(() => {
+      const s = window.SIM.state, tr = window.__trams;
+      if (s.car) s.car.active = false;
+      const ri = tr.routes.findIndex(r => r.ref === "7E");
+      const r = tr.routes[ri];
+      const midS = r.len * 0.42;
+      window.__boardTram(ri, s.hour * 3600 - 120, true);
+      s.tram.manual = true; s.tram.s = midS; s.tram.v = 8.0; s.tram.out = true;
+      s.yaw = 0.45; s.pitch = -0.16; s.zoom = 1.25; s.fov = 55;
+      window.SIM.step(20, 40);
+      window.SIM.tick(performance.now());
+      const q = tr.at(r, midS);
+      return { ref: r.ref, pts: r.P.length, x: Math.round(q.x), n: Math.round(q.n) };
+    })()`
+  });
+  console.log("Shot 2 BKK 7E bus:", JSON.stringify(busRes?.result?.value));
+  await waitCityTiles();
+  await capture("run95_2_bus_trolley_road.jpg");
+
+  // 3. Nagyvasarcsarnok & Corvinus aligned to exact OSM footprints (zero underlying box)
+  await lookAt(21315, 195, 3230, 21475, 114, 3335);
+  await waitCityTiles();
+  await capture("run95_3_nagyvasarcsarnok_corvinus.jpg");
+
+  // 4. ELTE Lagymanyos (zero floating parts) & ELTE BTK Trefort-kert
+  await lookAt(21870, 165, 2095, 21710, 118, 1975);
+  await waitCityTiles();
+  await capture("run95_4_elte_lagymanyos.jpg");
+
+  await lookAt(21688, 116, 4066, 21736, 112, 4078);
+  await waitCityTiles();
+  await capture("run95_4b_elte_btk.jpg");
+
+  // 5. Mupa Budapest + new Ludwig Museum North-West Exhibition Wing
+  await lookAt(22240, 166, 1580, 22425, 118, 1445);
+  await waitCityTiles();
+  await capture("run95_5_mupa_ludwig.jpg");
+
+  // 6. Szell Kalman ter (fan roof facing square + clock) & Mammut I-II (limestone/glass + skybridge)
+  await lookAt(18825, 196, 5575, 18995, 124, 5745);
+  await waitCityTiles();
+  await capture("run95_6_szell_kalman_mammut.jpg");
+
+  // 7. 3D Metro M3 Blue ("Panda" 3D train in Kalvin ter orange origami station)
+  const m3Res = await send("Runtime.evaluate", {
+    returnByValue: true,
+    expression: `(() => {
+      const s = window.SIM.state, tr = window.__trams;
+      const ri = tr.routes.findIndex(r => r.ref === "M3");
+      const r = tr.routes[ri];
+      const kalvinIdx = r.stopList.findIndex(st => st.name.includes("Kálvin"));
+      const targetS = Math.max(40, r.stopList[kalvinIdx >= 0 ? kalvinIdx : 8].s - 12);
+      window.__boardTram(ri, s.hour * 3600 - 120, true);
+      s.tram.manual = true; s.tram.s = targetS; s.tram.v = 4.0; s.tram.out = true;
+      if (window.__setBare) window.__setBare(0);
+      window.SIM.step(20, 40);
+      window.SIM.tick(performance.now());
+      return { station: r.stopList[kalvinIdx]?.name, s: Math.round(targetS) };
+    })()`
+  });
+  console.log("Shot 7 M3 Kalvin:", JSON.stringify(m3Res?.result?.value));
+  await new Promise(r => setTimeout(r, 350));
+  await capture("run95_7_metro_3d_m3_kalvin.jpg");
+
+  // 8. 3D Metro M4 Green (3D train in Szent Gellert ter teal mosaic station)
+  const m4Res = await send("Runtime.evaluate", {
+    returnByValue: true,
+    expression: `(() => {
+      const s = window.SIM.state, tr = window.__trams;
+      const ri = tr.routes.findIndex(r => r.ref === "M4");
+      const r = tr.routes[ri];
+      const gellIdx = r.stopList.findIndex(st => st.name.includes("Gellért"));
+      const targetS = Math.max(40, r.stopList[gellIdx >= 0 ? gellIdx : 4].s - 10);
+      window.__boardTram(ri, s.hour * 3600 - 120, true);
+      s.tram.manual = true; s.tram.s = targetS; s.tram.v = 4.0; s.tram.out = true;
+      window.SIM.step(20, 40);
+      window.SIM.tick(performance.now());
+      return { station: r.stopList[gellIdx]?.name, s: Math.round(targetS) };
+    })()`
+  });
+  console.log("Shot 8 M4 Gellert:", JSON.stringify(m4Res?.result?.value));
+  await new Promise(r => setTimeout(r, 350));
+  await capture("run95_8_metro_3d_m4_gellert.jpg");
+
+  // 9. Downtown Budapest showcase of the 27 newly baked facades (glass_office, szecesszio, modern_res)
+  await send("Runtime.evaluate", { expression: "window.__setBare && window.__setBare(2)" });
+  await lookAt(21485, 148, 4560, 21700, 118, 4800);
+  await waitCityTiles();
+  const glCheck = await send("Runtime.evaluate", { returnByValue: true, expression: "window.SIM.glError ? window.SIM.glError() : -1" });
+  await capture("run95_9_new_facades_downtown.jpg");
+
+  console.log(`Errors (${errors.length}):`, errors);
+  console.log(`Warnings (${warnings.length}):`, warnings);
+  console.log("Final glError:", glCheck?.result?.value);
+  if (errors.length || warnings.length || glCheck?.result?.value !== 0) process.exitCode = 1;
+} finally {
+  if (ws) try { ws.close(); } catch {}
+  if (chrome) try { chrome.kill("SIGKILL"); } catch {}
+  server.close();
+  try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+}

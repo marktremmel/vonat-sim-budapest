@@ -15,9 +15,9 @@ export const LAYERS = [
 ];
 
 function project(vp, w) {
-  const x = vp[0]*w[0] + vp[4]*w[1] + vp[8]*w[2] + vp[12];
-  const y = vp[1]*w[0] + vp[5]*w[1] + vp[9]*w[2] + vp[13];
-  const z = vp[3]*w[0] + vp[7]*w[1] + vp[11]*w[2] + vp[15];
+  const x = vp[0] * w[0] + vp[4] * w[1] + vp[8] * w[2] + vp[12];
+  const y = vp[1] * w[0] + vp[5] * w[1] + vp[9] * w[2] + vp[13];
+  const z = vp[3] * w[0] + vp[7] * w[1] + vp[11] * w[2] + vp[15];
   if (z <= 0.01) return null;
   return [x / z, y / z];
 }
@@ -85,13 +85,13 @@ function drawStreetSign(c, W, H, s, streetName, state) {
 function bkkTransitStyle(r) {
   if (!r) return { bg: "rgba(245, 196, 20, 0.98)", fg: "#111417", label: tt("Budapest villamos", "Budapest tram"), model: "Tatra T5C5 / Ganz CSMG", maxKmh: 50 };
   if (r.mode === "metro") {
-    const isM1 = r.ref === "M1", isM4 = r.ref === "M4";
+    const isM1 = r.ref === "M1", isM3 = r.ref === "M3", isM4 = r.ref === "M4";
     return {
-      bg: isM1 ? "rgba(255, 212, 0, 0.98)" : isM4 ? "rgba(0, 166, 81, 0.98)" : "rgba(228, 31, 24, 0.98)",
+      bg: isM1 ? "rgba(255, 212, 0, 0.98)" : isM3 ? "rgba(0, 92, 169, 0.98)" : isM4 ? "rgba(0, 166, 81, 0.98)" : "rgba(228, 31, 24, 0.98)",
       fg: isM1 ? "#111417" : "#ffffff",
       label: tt("Budapest metró", "Budapest metro"),
-      model: isM1 ? "Millenniumi Földalatti (M1)" : isM4 ? "Alstom Metropolis AM4-M4" : "Alstom Metropolis AM5-M2",
-      maxKmh: 75,
+      model: isM1 ? "Millenniumi Földalatti (M1)" : isM3 ? "Metrowagonmash 81-717.2K (M3)" : isM4 ? "Alstom Metropolis AM4-M4" : "Alstom Metropolis AM5-M2",
+      maxKmh: isM3 ? 80 : 75,
     };
   }
   if (r.mode === "bus") {
@@ -113,7 +113,12 @@ function bkkTransitStyle(r) {
   return {
     bg: "rgba(245, 196, 20, 0.98)", fg: "#111417",
     label: tt("Budapest villamos", "Budapest tram"),
-    model: r.ref === "4" || r.ref === "6" ? "Combino Supra (54 m)" : r.ref === "1" ? "CAF Urbos 3 (56 m)" : "Tatra T5C5 / Ganz CSMG",
+    model: r.ref === "4" || r.ref === "6" ? "Combino Supra (54 m)"
+      : r.ref === "1" ? "CAF Urbos 3 (56 m)"
+      : r.ref === "3" ? "CAF Urbos 3 (34 m)"
+      : r.ref === "2" ? "Ganz KCSV-7"
+      : (r.ref === "56" || r.ref === "61") ? "Tatra T5C5K2"
+      : tt("Budapest villamos", "Budapest tram"),
     maxKmh: 50,
   };
 }
@@ -170,12 +175,89 @@ function drawTramHud(c, W, H, s, st, world) {
     c.fillText(nextStop.name || tt("Következő megálló", "Next stop"), cx, H - 48 * s);
     c.fillStyle = "rgba(200,220,230,.92)";
     c.font = `500 ${Math.round(11 * s)}px "IBM Plex Mono", monospace`;
-    const atStop = nextStop.dist <= 18;
+    const atStop = Math.abs(nextStop.dist) <= 20;
     const distText = atStop
       ? (T.doors ? tt(`MEGÁLLÓBAN — AJTÓK NYITVA (${T.boarding || 12} utas)`, `AT STOP — DOORS OPEN (${T.boarding || 12} pax)`)
-                 : tt("MEGÁLLÓBAN · E/D: ajtónyitás", "AT STOP · E/D: open doors"))
-      : `${Math.round(nextStop.dist)} m · ${tt("következő", "next")}`;
+        : tt("MEGÁLLÓBAN · E: ajtónyitás", "AT STOP · E: open doors"))
+      : `${Math.max(0, Math.round(nextStop.dist))} m · ${tt("következő", "next")}`;
     c.fillText(distText, cx, H - 30 * s);
+  }
+
+  // Top-center BKK Timetable Shift telemetry HUD (below #tramBar at top:44px)
+  const bkk = state.bkkRun;
+  if (bkk && !bkk.finished) {
+    const bStop = bkk.currentStop();
+    if (bStop) {
+      const bw = 390 * s, bhBox = 68 * s;
+      const bx = (W - bw) * 0.5, by = 94 * s;
+      c.fillStyle = "rgba(8,16,22,.84)";
+      c.beginPath();
+      if (c.roundRect) c.roundRect(bx, by, bw, bhBox, 7 * s); else c.fillRect(bx, by, bw, bhBox);
+      c.fill();
+      c.strokeStyle = "rgba(255,214,90,.45)"; c.lineWidth = 1.2 * s; c.stroke();
+
+      const delta = Math.round(bkk.elapsed - bStop.schedSec);
+      const dSign = delta >= 0 ? "+" : "-";
+      const absD = Math.abs(delta);
+      const dStr = `${dSign}${Math.floor(absD / 60)}:${String(absD % 60).padStart(2, "0")}`;
+      const liveScore = bkk.result().total;
+
+      c.fillStyle = "#ffd65a";
+      c.font = `700 ${Math.round(11 * s)}px "IBM Plex Mono", monospace`;
+      c.fillText(`🏆 ${tt("MŰSZAK", "SHIFT")} ${bkk.idx + 1}/${bkk.stops.length} · ${bStop.name.slice(0, 22)}`, bx + 12 * s, by + 18 * s);
+
+      c.textAlign = "right";
+      c.fillStyle = delta <= 10 ? "#6ee7b7" : delta <= 30 ? "#fcd34d" : "#fca5a5";
+      const doneCnt = bkk.stops.filter(x => x.done).length;
+      const rightMeta = bkk.idx > 0 ? `${dStr} · ${liveScore}%` : `${dStr} · ${doneCnt}/${bkk.stops.length} ✓`;
+      c.fillText(rightMeta, bx + bw - 12 * s, by + 18 * s);
+      c.textAlign = "left";
+
+      const dist = nextStop ? nextStop.dist : (bStop.s - (T.s || 0));
+      const inZone = Math.abs(dist) <= 22;
+      if (inZone && (T.v || 0) < 0.35 && T.doors) {
+        const pct = Math.min(1, (bStop.dwellSec || 0) / 4.0);
+        c.fillStyle = "rgba(255,255,255,.12)";
+        c.fillRect(bx + 12 * s, by + 28 * s, bw - 24 * s, 12 * s);
+        c.fillStyle = bStop.done ? "#34d399" : "#3fcbd2";
+        c.fillRect(bx + 12 * s, by + 28 * s, (bw - 24 * s) * pct, 12 * s);
+        c.fillStyle = "#ecf8ff";
+        c.font = `700 ${Math.round(11 * s)}px "IBM Plex Mono", monospace`;
+        c.fillText(
+          bStop.done
+            ? tt("✓ CSERE KÉSZ — E: ajtózárás és indulás!", "✓ BOARDING DONE — E: close doors & depart!")
+            : tt(`AJTÓK NYITVA · ${(bStop.dwellSec || 0).toFixed(1)} / 4.0 s utascsere`, `DOORS OPEN · ${(bStop.dwellSec || 0).toFixed(1)} / 4.0 s dwell`),
+          bx + 12 * s, by + 56 * s
+        );
+      } else if (Math.abs(dist) <= 45) {
+        // Precision stop alignment track (-45m .. 0 .. +45m)
+        const trackW = bw - 24 * s, tx0 = bx + 12 * s, ty0 = by + 30 * s;
+        c.fillStyle = "rgba(255,255,255,.12)";
+        c.fillRect(tx0, ty0, trackW, 10 * s);
+        // Sweet spot (+-18 m)
+        const sweetW = trackW * (36 / 90);
+        c.fillStyle = "rgba(52,211,153,.32)";
+        c.fillRect(tx0 + (trackW - sweetW) * 0.5, ty0, sweetW, 10 * s);
+        // Zero bullseye center line
+        c.fillStyle = "#ffffff";
+        c.fillRect(tx0 + trackW * 0.5 - 1 * s, ty0 - 2 * s, 2 * s, 14 * s);
+        // Vehicle position dot (clamped)
+        const u = Math.max(0, Math.min(1, 0.5 - dist / 90));
+        c.fillStyle = inZone ? "#6ee7b7" : "#ffd65a";
+        c.beginPath(); c.arc(tx0 + trackW * u, ty0 + 5 * s, 6 * s, 0, Math.PI * 2); c.fill();
+        c.fillStyle = inZone ? "#6ee7b7" : "rgba(210,230,240,.92)";
+        c.font = `600 ${Math.round(11 * s)}px "IBM Plex Mono", monospace`;
+        c.fillText(
+          inZone ? tt("MEGÁLLÓZÓNÁBAN · Állj meg és nyomj [E]-t!", "IN STOP ZONE · Halt & press [E] for doors!")
+            : `${tt("Távolság a peronjeltől", "To stop mark")}: ${dist.toFixed(1)} m`,
+          bx + 12 * s, by + 56 * s
+        );
+      } else {
+        c.fillStyle = "rgba(200,225,235,.9)";
+        c.font = `500 ${Math.round(11.5 * s)}px "IBM Plex Mono", monospace`;
+        c.fillText(`${tt("Következő megálló", "Next stop")}: ${Math.max(0, Math.round(dist))} m`, bx + 12 * s, by + 44 * s);
+      }
+    }
   }
 
   // Right card: Controls & Driving Mode
@@ -206,7 +288,7 @@ function drawTramHud(c, W, H, s, st, world) {
   c.font = `400 ${Math.round(10.5 * s)}px "IBM Plex Mono", monospace`;
   c.fillText(
     tt("W gáz · S fék · Space megállás · E ajtók · M módváltás · C fülke/külső · Esc vissza a vonathoz",
-       "W throttle · S brake · Space stop · E doors · M mode · C cab/outside · Esc back to train"),
+      "W throttle · S brake · Space stop · E doors · M mode · C cab/outside · Esc back to train"),
     20 * s, H - 14 * s
   );
 }
@@ -272,8 +354,8 @@ function drawHeroHud(c, W, H, s, state) {
   const modeText = isHovering
     ? tt("🦸 Hancock Lebegés (Hover — E: robbanás)", "🦸 Hancock Hover (Airborne idle — E: blast)")
     : p.flying
-    ? tt("🦸 Hancock Repülés (W előre, C süllyedés, E robbanás)", "🦸 Hancock Flight (W fly, C dive, E blast)")
-    : (isHero ? tt("🦸 Hancock Hős (Földön — E: robbanás)", "🦸 Hancock Hero (Ground — E: blast)") : tt("🚶 Városi Séta (Gyalogos)", "🚶 City Stroll (Pedestrian)"));
+      ? tt("🦸 Hancock Repülés (W előre, C süllyedés, E robbanás)", "🦸 Hancock Flight (W fly, C dive, E blast)")
+      : (isHero ? tt("🦸 Hancock Hős (Földön — E: robbanás)", "🦸 Hancock Hero (Ground — E: blast)") : tt("🚶 Városi Séta (Gyalogos)", "🚶 City Stroll (Pedestrian)"));
   c.fillText(modeText, 28 * s, H - 114 * s);
 
   c.fillStyle = "rgba(180, 205, 220, 0.88)";
@@ -289,12 +371,12 @@ function drawHeroHud(c, W, H, s, state) {
   c.font = `500 ${Math.round(10.5 * s)}px "IBM Plex Mono", monospace`;
   const controlsHint = p.flying
     ? tt("WASD repülés 3D irányba · E szupererő robbanás · Space emelkedés · C / Ctrl süllyedés · V karakter · F nézet",
-         "WASD 3D flight · E shockwave blast · Space ascend · C / Ctrl dive · V avatar · F camera")
+      "WASD 3D flight · E shockwave blast · Space ascend · C / Ctrl dive · V avatar · F camera")
     : (isHero
-        ? tt("WASD mozgás · E szupererő robbanás / autók repítése · Space repülés · C süllyedés · Shift turbó · V karakter",
-             "WASD move · E shockwave blast / blow up cars · Space fly · C dive · Shift turbo · V avatar")
-        : tt("WASD séta · Space ugrás · Shift futás · V karakter (1-24) · F nézet",
-             "WASD walk · Space jump · Shift run · V avatar (1-24) · F camera"));
+      ? tt("WASD mozgás · E szupererő robbanás / autók repítése · Space repülés · C süllyedés · Shift turbó · V karakter",
+        "WASD move · E shockwave blast / blow up cars · Space fly · C dive · Shift turbo · V avatar")
+      : tt("WASD séta · Space ugrás · Shift futás · V karakter (1-24) · F nézet",
+        "WASD walk · Space jump · Shift run · V avatar (1-24) · F camera"));
   c.fillText(controlsHint, 16 * s, H - 18 * s);
 }
 
@@ -335,23 +417,82 @@ function drawCarHud(c, W, H, s, state) {
   const car = state.car;
   const kmh = Math.abs(car.v) * 3.6;
   const veh = PLAYER_VEHICLES[car.vehIdx || 0] || PLAYER_VEHICLES[0];
-  c.fillStyle = "rgba(8,16,22,.65)"; c.fillRect(16*s, H - 124*s, 240*s, 70*s);
+  c.fillStyle = "rgba(8,16,22,.65)"; c.fillRect(16 * s, H - 124 * s, 240 * s, 70 * s);
   c.fillStyle = "rgba(240,248,252,.96)";
-  c.font = `700 ${Math.round(34*s)}px "Archivo", system-ui, sans-serif`;
-  c.fillText(kmh.toFixed(0), 28*s, H - 76*s);
-  c.font = `500 ${Math.round(11*s)}px "IBM Plex Mono", monospace`;
+  c.font = `700 ${Math.round(34 * s)}px "Archivo", system-ui, sans-serif`;
+  c.fillText(kmh.toFixed(0), 28 * s, H - 76 * s);
+  c.font = `500 ${Math.round(11 * s)}px "IBM Plex Mono", monospace`;
   c.fillStyle = "rgba(150,180,196,.9)";
-  c.fillText(`km/h${car.v < -0.3 ? tt(" · hátra", " · reverse") : ""}${car.onBridge ? tt(" · hídon", " · on a bridge") : ""}`, 100*s, H - 76*s);
+  c.fillText(`km/h${car.v < -0.3 ? tt(" · hátra", " · reverse") : ""}${car.onBridge ? tt(" · hídon", " · on a bridge") : ""}`, 100 * s, H - 76 * s);
   c.fillStyle = "rgba(63,203,210,.95)";
-  c.font = `600 ${Math.round(11.5*s)}px "IBM Plex Sans", sans-serif`;
+  c.font = `600 ${Math.round(11.5 * s)}px "IBM Plex Sans", sans-serif`;
   const icon = veh.kind === "bike" ? "🚲" : veh.kind === "scooter" ? "🛴" : (veh.kind === "bus_solo" || veh.kind === "bus_artic" || veh.kind === "trolley") ? "🚌" : "🚗";
-  c.fillText(`${icon} ${tt(veh.name, veh.nameEn)} [${(car.vehIdx || 0) + 1}/${PLAYER_VEHICLES.length}]`, 28*s, H - 106*s);
+  c.fillText(`${icon} ${tt(veh.name, veh.nameEn)} [${(car.vehIdx || 0) + 1}/${PLAYER_VEHICLES.length}]`, 28 * s, H - 106 * s);
   c.fillStyle = "rgba(150,180,196,.85)";
-  c.font = `400 ${Math.round(10.5*s)}px "IBM Plex Mono", monospace`;
-  c.fillText(tt("W gáz · S fék / hátra · A/D kormány · Space kézifék · V járműváltás · C fülke", "W throttle · S brake / reverse · A/D steer · Space handbrake · V vehicle · C seat"), 16*s, H - 16*s);
+  c.font = `400 ${Math.round(10.5 * s)}px "IBM Plex Mono", monospace`;
+  const isMicro = veh.kind === "bike" || veh.kind === "scooter";
+  c.fillText(
+    isMicro
+      ? tt("W hajt · S fék · A/D kormány · Space ugratás · V járműváltás · C nézet", "W pedal · S brake · A/D steer · Space bunny-hop · V vehicle · C camera")
+      : tt("W gáz · S fék / hátra · A/D kormány · Space kézifék · V járműváltás · C fülke", "W throttle · S brake / reverse · A/D steer · Space handbrake · V vehicle · C seat"),
+    16 * s, H - 16 * s
+  );
   c.fillStyle = "rgba(63,203,210,.95)";
-  c.font = `600 ${Math.round(13*s)}px "IBM Plex Mono", monospace`;
-  c.fillText(tt("Esc — vissza a vonatra", "Esc — back to the train"), 16*s, H - 34*s);
+  c.font = `600 ${Math.round(13 * s)}px "IBM Plex Mono", monospace`;
+  c.fillText(tt("Esc — vissza a vonatra", "Esc — back to the train"), 16 * s, H - 34 * s);
+
+  // Top-center Bubi / E-Scooter Stunt Checkpoint banner (below #carBar at top:44px)
+  const sr = state.stuntRun;
+  if (sr && !sr.finished) {
+    const wp = sr.currentWaypoint();
+    if (wp) {
+      const sw = 420 * s, sh = 60 * s;
+      const sx = (W - sw) * 0.5, sy = 96 * s;
+      c.fillStyle = "rgba(8,16,22,.85)";
+      c.beginPath();
+      if (c.roundRect) c.roundRect(sx, sy, sw, sh, 8 * s); else c.fillRect(sx, sy, sw, sh);
+      c.fill();
+      c.strokeStyle = "rgba(63,203,210,.65)"; c.lineWidth = 1.4 * s; c.stroke();
+
+      const dGate = Math.hypot(wp.x - car.x, wp.n - car.n);
+      const tSec = Math.ceil(sr.timeLeft);
+      const tStr = `${String(Math.floor(tSec / 60)).padStart(2, "0")}:${String(tSec % 60).padStart(2, "0")}`;
+
+      c.fillStyle = "#3fcbd2";
+      c.font = `800 ${Math.round(13 * s)}px "Archivo", sans-serif`;
+      c.fillText(`🏁 ${sr.idx + 1}/${sr.waypoints.length} · ${wp.name.slice(0, 22)}`, sx + 14 * s, sy + 23 * s);
+
+      c.fillStyle = "#cde4ef";
+      c.font = `600 ${Math.round(11.5 * s)}px "IBM Plex Mono", monospace`;
+      c.fillText(`${Math.round(dGate)} m · ⚡ ${sr.jumps} (+${sr.stuntPts} pt)${sr.wipeouts ? ` · 💥 ${sr.wipeouts}` : ""}`, sx + 14 * s, sy + 44 * s);
+
+      // Directional compass arrow pointing relative to car heading
+      const targetYaw = Math.atan2(wp.x - car.x, wp.n - car.n);
+      const relAng = targetYaw - (car.yaw || 0);
+      const ax = sx + sw - 92 * s, ay = sy + sh * 0.5;
+      c.save();
+      c.translate(ax, ay);
+      c.fillStyle = "rgba(63,203,210,.16)";
+      c.beginPath(); c.arc(0, 0, 17 * s, 0, Math.PI * 2); c.fill();
+      c.rotate(relAng);
+      c.fillStyle = "#ffd65a";
+      c.beginPath();
+      c.moveTo(0, -12 * s);
+      c.lineTo(8 * s, 10 * s);
+      c.lineTo(0, 5 * s);
+      c.lineTo(-8 * s, 10 * s);
+      c.closePath();
+      c.fill();
+      c.restore();
+
+      // Countdown clock
+      c.textAlign = "right";
+      c.fillStyle = tSec <= 25 ? "#ff7b6b" : "#9ff0c0";
+      c.font = `800 ${Math.round(18 * s)}px "IBM Plex Mono", monospace`;
+      c.fillText(tStr, sx + sw - 14 * s, sy + 36 * s);
+      c.textAlign = "left";
+    }
+  }
 }
 
 function drawPlaneHud(c, W, H, s, state) {
@@ -363,34 +504,34 @@ function drawPlaneHud(c, W, H, s, state) {
   const hdg = Math.round(((pl.yaw * 180 / Math.PI) % 360 + 360) % 360);
   const vs = pl.vel[1];
   const lines = [[T.name, "#3fcbd2"], [`${Math.round(spd)} km/h`], [tt(`${agl} m a talaj felett · ${Math.round(pl.p[1])} m tszf`, `${agl} m above ground · ${Math.round(pl.p[1])} m ASL`)],
-                 [`${tt("irány", "heading")} ${String(hdg).padStart(3, "0")}° · ${tt("emelkedés", "climb")} ${vs >= 0 ? "+" : ""}${vs.toFixed(1)} m/s`],
-                 [`${pl.type === "heli" ? tt("kollektív", "collective") : tt("gáz", "throttle")} ${Math.round(pl.throttle * 100)}%` +
-                  (pl.type === "gripen" && pl.throttle > 0.92 ? tt(" · UTÁNÉGETŐ", " · AFTERBURNER") : "") + (pl.ground ? tt(" · a földön", " · on the ground") : "")]];
+  [`${tt("irány", "heading")} ${String(hdg).padStart(3, "0")}° · ${tt("emelkedés", "climb")} ${vs >= 0 ? "+" : ""}${vs.toFixed(1)} m/s`],
+  [`${pl.type === "heli" ? tt("kollektív", "collective") : tt("gáz", "throttle")} ${Math.round(pl.throttle * 100)}%` +
+    (pl.type === "gripen" && pl.throttle > 0.92 ? tt(" · UTÁNÉGETŐ", " · AFTERBURNER") : "") + (pl.ground ? tt(" · a földön", " · on the ground") : "")]];
   // bottom left, above the key help: the top left is the panel's
-  const y0 = H - 58*s - lines.length * 20*s;
-  c.fillStyle = "rgba(8,16,22,.62)"; c.fillRect(16*s, y0 - 22*s, 300*s, 14*s + lines.length * 20*s);
+  const y0 = H - 58 * s - lines.length * 20 * s;
+  c.fillStyle = "rgba(8,16,22,.62)"; c.fillRect(16 * s, y0 - 22 * s, 300 * s, 14 * s + lines.length * 20 * s);
   lines.forEach(([l, col], i) => {
     c.fillStyle = col || "rgba(236,244,248,.95)";
     c.font = `${i === 0 ? 600 : 500} ${Math.round((i === 1 ? 17 : 12) * s)}px "IBM Plex Mono", monospace`;
-    c.fillText(l, 28*s, y0 + i * 20*s);
+    c.fillText(l, 28 * s, y0 + i * 20 * s);
   });
   if (pl.stall > 0.3 || pl.crashed > 0) {
     c.fillStyle = "rgba(255,90,80,.98)";
-    c.font = `700 ${Math.round(22*s)}px "IBM Plex Mono", monospace`;
+    c.font = `700 ${Math.round(22 * s)}px "IBM Plex Mono", monospace`;
     c.textAlign = "center";
     c.fillText(pl.crashed > 0 ? tt("LEZUHANT — újra 400 m-en", "CRASHED — back at 400 m") : tt("ÁTESÉS — nyomd le az orrát, adj gázt", "STALL — nose down, add power"), W / 2, H * 0.3);
     c.textAlign = "left";
   }
   c.fillStyle = "rgba(150,180,196,.85)";
-  c.font = `400 ${Math.round(10.5*s)}px "IBM Plex Mono", monospace`;
+  c.font = `400 ${Math.round(10.5 * s)}px "IBM Plex Mono", monospace`;
   c.fillText(pl.type === "heli"
     ? tt("W/S/A/D ciklikus · Q/E pedál · R/F kollektív · C pilótafülke · 1 2 3 gép", "W/S/A/D cyclic · Q/E pedals · R/F collective · C cockpit · 1 2 3 aircraft")
     : tt("W/S bólint · A/D dönt (a dőlés megmarad!) · Q/E oldalkormány · R/F gáz · Space fék a földön · C fülke · 1 2 3 gép",
-         "W/S pitch · A/D roll (the bank stays in!) · Q/E rudder · R/F throttle · Space brakes on the ground · C cockpit · 1 2 3 aircraft"),
-    16*s, H - 16*s);
+      "W/S pitch · A/D roll (the bank stays in!) · Q/E rudder · R/F throttle · Space brakes on the ground · C cockpit · 1 2 3 aircraft"),
+    16 * s, H - 16 * s);
   c.fillStyle = "rgba(63,203,210,.95)";
-  c.font = `600 ${Math.round(13*s)}px "IBM Plex Mono", monospace`;
-  c.fillText(tt("Esc — vissza a vonatra", "Esc — back to the train"), 16*s, H - 34*s);
+  c.font = `600 ${Math.round(13 * s)}px "IBM Plex Mono", monospace`;
+  c.fillText(tt("Esc — vissza a vonatra", "Esc — back to the train"), 16 * s, H - 34 * s);
 }
 
 // The inset map (and the full map on Tab): the line, every other train,
@@ -413,16 +554,16 @@ function drawMap(c, W, H, s, st, world) {
 
     // Current player / focus position in world space
     const pWorldX = (state.person && state.person.active) ? state.person.x
-                  : (state.car && state.car.active) ? state.car.x
-                  : (state.plane && state.plane.active) ? state.plane.p[0]
-                  : (state.tram && window.__trams && window.__trams.routes[state.tram.ri]) ? (window.__trams.at(window.__trams.routes[state.tram.ri], state.tram.s || 0).x)
-                  : (st.camEye ? st.camEye[0] : 21205);
+      : (state.car && state.car.active) ? state.car.x
+        : (state.plane && state.plane.active) ? state.plane.p[0]
+          : (state.tram && window.__trams && window.__trams.routes[state.tram.ri]) ? (window.__trams.at(window.__trams.routes[state.tram.ri], state.tram.s || 0).x)
+            : (st.camEye ? st.camEye[0] : 21205);
 
     const pWorldN = (state.person && state.person.active) ? state.person.n
-                  : (state.car && state.car.active) ? state.car.n
-                  : (state.plane && state.plane.active) ? -state.plane.p[2]
-                  : (state.tram && window.__trams && window.__trams.routes[state.tram.ri]) ? (window.__trams.at(window.__trams.routes[state.tram.ri], state.tram.s || 0).n)
-                  : (st.camEye ? -st.camEye[2] : 6040);
+      : (state.car && state.car.active) ? state.car.n
+        : (state.plane && state.plane.active) ? -state.plane.p[2]
+          : (state.tram && window.__trams && window.__trams.routes[state.tram.ri]) ? (window.__trams.at(window.__trams.routes[state.tram.ri], state.tram.s || 0).n)
+            : (st.camEye ? -st.camEye[2] : 6040);
 
     const pImgX = pWorldX / mapMeta.metres_per_px;
     const pImgY = imgMap.height - pWorldN / mapMeta.metres_per_px;
@@ -508,8 +649,8 @@ function drawMap(c, W, H, s, st, world) {
       state.hitMapTrains.push({ x: tx, y: ty, r: 16 * s, w: trW, h: trH, bx: trX, by: trY, train: tr });
 
       c.fillStyle = tr.stock === "FREIGHT" ? "rgba(214,150,96,.95)"
-                  : tr.stock === "EC" ? "rgba(176,170,226,.95)"
-                  : "rgba(120,226,206,.95)";
+        : tr.stock === "EC" ? "rgba(176,170,226,.95)"
+          : "rgba(120,226,206,.95)";
       c.beginPath(); c.arc(tx, ty, (full ? 3.8 : 2.4) * s * labelScale, 0, Math.PI * 2); c.fill();
 
       if (full) {
@@ -803,7 +944,7 @@ function drawMap(c, W, H, s, st, world) {
         { name: tt("Hűvösvölgy", "Hűvösvölgy"), ll: [47.54170, 18.96270], icon: "🚊", prio: 2 },
         { name: tt("Kelenföld", "Kelenföld"), ll: [47.46440, 19.02040], icon: "🏢", prio: 2 }
       ].map(lm => { const [x, n] = world.geo ? world.geo(lm.ll[0], lm.ll[1]) : [NaN, NaN]; return { ...lm, x, n }; })
-       .filter(lm => isFinite(lm.x));
+        .filter(lm => isFinite(lm.x));
       const poiFontPx = Math.max(6.5, Math.min(10, 7.5 * s * labelScale));
       c.font = `600 ${poiFontPx.toFixed(1)}px "IBM Plex Sans", sans-serif`;
       const placedPois = [];
@@ -829,6 +970,35 @@ function drawMap(c, W, H, s, st, world) {
           c.fillText(tag, lx, ly + boxH * 0.32);
         }
       }
+    }
+
+    // Stunt checkpoint waypoints overlay on minimap/full map
+    if (state.stuntRun && !state.stuntRun.finished && state.car && state.car.active) {
+      const sr = state.stuntRun;
+      const [cxM, cyM] = toMap(state.car.x, state.car.n);
+      c.save();
+      c.strokeStyle = "rgba(63,203,210,.7)";
+      c.lineWidth = 1.6 * s;
+      c.setLineDash([4 * s, 3 * s]);
+      c.beginPath();
+      c.moveTo(cxM, cyM);
+      for (let i = sr.idx; i < sr.waypoints.length; i++) {
+        const [wx, wy] = toMap(sr.waypoints[i].x, sr.waypoints[i].n);
+        c.lineTo(wx, wy);
+      }
+      c.stroke();
+      c.setLineDash([]);
+      for (let i = sr.idx; i < sr.waypoints.length; i++) {
+        const [wx, wy] = toMap(sr.waypoints[i].x, sr.waypoints[i].n);
+        const isAct = i === sr.idx;
+        c.fillStyle = isAct ? "#ffd65a" : "#3fcbd2";
+        c.beginPath(); c.arc(wx, wy, (isAct ? 5.2 : 3.2) * s, 0, Math.PI * 2); c.fill();
+        if (isAct) {
+          c.strokeStyle = "#3fcbd2"; c.lineWidth = 1.5 * s;
+          c.beginPath(); c.arc(wx, wy, 8 * s, 0, Math.PI * 2); c.stroke();
+        }
+      }
+      c.restore();
     }
 
     const [rawPx, rawPy] = toMap(st.camEye[0], -st.camEye[2]);
@@ -927,14 +1097,14 @@ function drawMap(c, W, H, s, st, world) {
       c.font = `600 ${Math.round(10 * s)}px "IBM Plex Sans", sans-serif`;
       c.textAlign = "center";
       c.fillText(tt("🖱️ Húzás: térkép mozgatása · Görgő: nagyítás · Kattintás: jelölő / beszállás · Tab: bezárás",
-                    "🖱️ Drag: pan map · Wheel: zoom · Click: drop pin / board · Tab: close map"), mx + mw * 0.5, my + mh - 9 * s);
+        "🖱️ Drag: pan map · Wheel: zoom · Click: drop pin / board · Tab: close map"), mx + mw * 0.5, my + mh - 9 * s);
     } else {
       // Inset minimap: clean location & pan indicator pill
       const locName = pWorldN < 4000 ? tt("DÉL-BUDA / BUDAÖRS", "SOUTH BUDA / BUDAÖRS")
-                    : pWorldN < 11000 ? tt("BUDAPEST", "BUDAPEST")
-                    : pWorldN < 26000 ? tt("DUNAKESZI / GÖD", "DUNAKESZI / GÖD")
-                    : pWorldN < 36000 ? tt("VÁC", "VÁC")
-                    : tt("DUNAKANYAR", "DANUBE BEND");
+        : pWorldN < 11000 ? tt("BUDAPEST", "BUDAPEST")
+          : pWorldN < 26000 ? tt("DUNAKESZI / GÖD", "DUNAKESZI / GÖD")
+            : pWorldN < 36000 ? tt("VÁC", "VÁC")
+              : tt("DUNAKANYAR", "DANUBE BEND");
       c.fillStyle = "rgba(10, 16, 22, 0.88)";
       c.beginPath();
       if (c.roundRect) c.roundRect(mx + 6 * s, my + mh - 22 * s, 175 * s, 17 * s, 3 * s);
@@ -969,20 +1139,20 @@ export function drawHud(c, canvas, st, world) {
   const fogK = st.pal.fog;
   const visible = d => Math.exp(-d * fogK) > 0.11;
   const place = (sx, sy, text, colour, dim) => {
-    c.font = `600 ${Math.round(12*s)}px "IBM Plex Sans", system-ui, sans-serif`;
+    c.font = `600 ${Math.round(12 * s)}px "IBM Plex Sans", system-ui, sans-serif`;
     const tw = c.measureText(text).width;
     // the label's box (with a margin) must not touch another's
-    const bx0 = sx - 10*s, bx1 = sx + tw + 10*s, by0 = sy - 28*s, by1 = sy + 2*s;
+    const bx0 = sx - 10 * s, bx1 = sx + tw + 10 * s, by0 = sy - 28 * s, by1 = sy + 2 * s;
     if (used.some(u => bx0 < u[2] && bx1 > u[0] && by0 < u[3] && by1 > u[1]))
       return false;
     used.push([bx0, by0, bx1, by1]);
     c.globalAlpha = dim;
     c.fillStyle = "rgba(8,14,18,.58)";
-    c.fillRect(sx - 4*s, sy - 22*s, tw + 8*s, 16*s);
-    c.strokeStyle = colour; c.lineWidth = 1*s;
-    c.beginPath(); c.moveTo(sx, sy - 6*s); c.lineTo(sx, sy); c.stroke();
+    c.fillRect(sx - 4 * s, sy - 22 * s, tw + 8 * s, 16 * s);
+    c.strokeStyle = colour; c.lineWidth = 1 * s;
+    c.beginPath(); c.moveTo(sx, sy - 6 * s); c.lineTo(sx, sy); c.stroke();
     c.fillStyle = colour;
-    c.fillText(text, sx, sy - 10*s);
+    c.fillText(text, sx, sy - 10 * s);
     c.globalAlpha = 1;
     return true;
   };
@@ -991,8 +1161,10 @@ export function drawHud(c, canvas, st, world) {
     const want = layer === "all"
       ? ["place", "landmark", "church", "public"]
       : layer === "places" ? ["place"] : ["landmark", "church", "public"];
-    const col = { place: "rgba(255,236,190,.96)", landmark: "rgba(190,232,255,.96)",
-                  church: "rgba(226,214,246,.94)", public: "rgba(214,238,214,.94)" };
+    const col = {
+      place: "rgba(255,236,190,.96)", landmark: "rgba(190,232,255,.96)",
+      church: "rgba(226,214,246,.94)", public: "rgba(214,238,214,.94)"
+    };
     // In the city every tile adds its landmarks and public buildings, and
     // from the street they crowded the view (the owner's Völgy utca picture).
     // So: the most important first (rank, then distance), at most MAX_NAMES
@@ -1004,7 +1176,7 @@ export function drawHud(c, canvas, st, world) {
       if (!want.includes(pl.kind)) continue;
       const d = Math.hypot(pl.xy[0] - st.camEye[0], pl.xy[1] + st.camEye[2]);
       const cap = pl.kind === "place" ? (pl.rank <= 1 ? 14000 : pl.rank <= 3 ? 5000 : 2200)
-                : pl.rank <= 1 ? 4200 : pl.rank <= 2 ? 2600 : 1500;
+        : pl.rank <= 1 ? 4200 : pl.rank <= 2 ? 2600 : 1500;
       const near = pl.kind === "place" && pl.rank <= 2 ? 60 : 150;
       if (d > cap || d < near || !visible(d)) continue;
       cands.push([(pl.rank || 2) + d / cap, pl, d, cap]);
@@ -1015,14 +1187,14 @@ export function drawHud(c, canvas, st, world) {
       if (shown >= MAX_NAMES) break;
       const pr = project(st.vp, [pl.xy[0], pl.h + 22, -pl.xy[1]]);
       if (!pr) continue;
-      const sx = (pr[0]*0.5+0.5)*W, sy = (1-(pr[1]*0.5+0.5))*H;
-      if (sx < 40*s || sx > W-40*s || sy < 30*s || sy > H*0.80) continue;
+      const sx = (pr[0] * 0.5 + 0.5) * W, sy = (1 - (pr[1] * 0.5 + 0.5)) * H;
+      if (sx < 40 * s || sx > W - 40 * s || sy < 30 * s || sy > H * 0.80) continue;
       if (place(sx, sy, pl.name, col[pl.kind], Math.max(0.35, 1 - d / cap))) shown++;
     }
   }
 
   if (layer === "hills" || layer === "all") {
-    c.font = `600 ${Math.round(12*s)}px "IBM Plex Sans", system-ui, sans-serif`;
+    c.font = `600 ${Math.round(12 * s)}px "IBM Plex Sans", system-ui, sans-serif`;
     // the five nearest summits at most (from a Buda street every hill round
     // about was named at once)
     const peaks = routeData.peaks.map(pk => [Math.hypot(pk.xy[0] - st.camEye[0], pk.xy[1] + st.camEye[2]), pk])
@@ -1039,10 +1211,10 @@ export function drawHud(c, canvas, st, world) {
       if (rise <= 0 && st.camEye[1] < pk.ele + 60) continue;
       const pr = project(st.vp, [pk.xy[0], pk.ele, -pk.xy[1]]);
       if (!pr) continue;
-      const sx = (pr[0]*0.5+0.5)*W, sy = (1-(pr[1]*0.5+0.5))*H;
-      if (sx < 40*s || sx > W-40*s || sy < 30*s || sy > H*0.72) continue;
-      if (place(sx, sy, `${pk.name}  ${pk.ele|0}`, "rgba(236,244,248,.95)",
-                Math.max(0.30, 1 - d / 26000))) hills++;
+      const sx = (pr[0] * 0.5 + 0.5) * W, sy = (1 - (pr[1] * 0.5 + 0.5)) * H;
+      if (sx < 40 * s || sx > W - 40 * s || sy < 30 * s || sy > H * 0.72) continue;
+      if (place(sx, sy, `${pk.name}  ${pk.ele | 0}`, "rgba(236,244,248,.95)",
+        Math.max(0.30, 1 - d / 26000))) hills++;
     }
   }
 
@@ -1065,10 +1237,10 @@ export function drawHud(c, canvas, st, world) {
     let banner = null, tone = "rgba(63,203,210,.95)";
     if (d.dwell > 0) {
       banner = `${d.lastStop || ""} — ${d.doors ? tt("AJTÓK NYITVA", "DOORS OPEN") : tt("AJTÓZÁRÁS", "DOORS CLOSING")}`
-             + `   ${d.boarding} ${tt("utas", "passengers")}   ${d.dwell.toFixed(0)} s`;
+        + `   ${d.boarding} ${tt("utas", "passengers")}   ${d.dwell.toFixed(0)} s`;
     } else if (next && dist < 900 && (d.v > 0.5 || !d.auto && dist > 30)) {
       banner = dist >= 0 ? `${next.name} ${Math.round(dist)} m — ${tt("készülj a megállásra", "prepare to stop")}`
-                         : `${next.name}: ${tt(`${Math.round(-dist)} m-rel túl — állj meg!`, `${Math.round(-dist)} m past — stop!`)}`;
+        : `${next.name}: ${tt(`${Math.round(-dist)} m-rel túl — állj meg!`, `${Math.round(-dist)} m past — stop!`)}`;
       tone = dist >= 0 ? "rgba(243,196,82,.95)" : "rgba(255,90,78,.95)";
     }
     // the vigilance warning has to be visible from outside the cab too
@@ -1087,8 +1259,8 @@ export function drawHud(c, canvas, st, world) {
       const list = st.traffic.trains.filter(t => t.svc.id !== "player");
       const f = list[state.followIdx];
       banner = f ? `${tt("Követés:", "Following")} ${f.name} · ${f.stock} · ${f.cars} ${tt("kocsi", "cars")}`
-                   + ` — ${f.dir > 0 ? tt("kifelé", "outbound") : tt("Budapest felé", "to Budapest")}`
-                   + `  ·  ${tt("F következő vonat, Esc fülke", "F next train, Esc cab")}` : null;
+        + ` — ${f.dir > 0 ? tt("kifelé", "outbound") : tt("Budapest felé", "to Budapest")}`
+        + `  ·  ${tt("F következő vonat, Esc fülke", "F next train, Esc cab")}` : null;
       tone = "rgba(140,190,240,.95)";
     } else if (state.followCarIdx >= 0 && st.traffic.roadTraffic && st.traffic.roadTraffic.vehicles.length) {
       const v = st.traffic.roadTraffic.vehicles[state.followCarIdx % st.traffic.roadTraffic.vehicles.length];
@@ -1105,16 +1277,16 @@ export function drawHud(c, canvas, st, world) {
       tone = "rgba(255,200,80,.95)";
     }
     if (banner) {
-      c.font = `600 ${Math.round(17*s)}px "IBM Plex Sans", system-ui, sans-serif`;
+      c.font = `600 ${Math.round(17 * s)}px "IBM Plex Sans", system-ui, sans-serif`;
       const tw = c.measureText(banner).width;
-      const bx = (W - tw) / 2 - 18*s, by = H * 0.13;
+      const bx = (W - tw) / 2 - 18 * s, by = H * 0.13;
       c.fillStyle = "rgba(8,18,26,.80)";
-      c.fillRect(bx, by, tw + 36*s, 38*s);
+      c.fillRect(bx, by, tw + 36 * s, 38 * s);
       c.fillStyle = tone;
-      c.fillRect(bx, by, 4*s, 38*s);
+      c.fillRect(bx, by, 4 * s, 38 * s);
       c.fillStyle = "rgba(240,248,252,.97)";
       c.textAlign = "left";
-      c.fillText(banner, bx + 18*s, by + 25*s);
+      c.fillText(banner, bx + 18 * s, by + 25 * s);
     }
   }
 
@@ -1197,7 +1369,7 @@ export function drawHud(c, canvas, st, world) {
     c.fillText(`HDG ${String(deg).padStart(3, "0")}°`, cx, 39 * s);
     c.textAlign = "left";
   }
-  
+
   // In the cab the desk already carries all of it; the strip over the desk
   // was the same numbers twice, on top of each other.
   if (st.inCab && state.pitch < -0.2) { drawMessages(c, H, s, st, 0); return; }
@@ -1206,10 +1378,10 @@ export function drawHud(c, canvas, st, world) {
   // order of how much a driver needs them; a cell that does not fit is left
   // out rather than drawn over its neighbour (they used to sit at fixed x and
   // the weather, the debug line and the score overlapped at most widths).
-  const bh = 74*s;
-  const g = c.createLinearGradient(0, H-bh, 0, H);
+  const bh = 74 * s;
+  const g = c.createLinearGradient(0, H - bh, 0, H);
   g.addColorStop(0, "rgba(6,12,16,0)"); g.addColorStop(1, "rgba(6,12,16,.84)");
-  c.fillStyle = g; c.fillRect(0, H-bh, W, bh);
+  c.fillStyle = g; c.fillRect(0, H - bh, W, bh);
 
   const follow = state.followIdx >= 0
     ? st.traffic.trains.filter(t => t.svc.id !== "player")[state.followIdx]
@@ -1219,74 +1391,78 @@ export function drawHud(c, canvas, st, world) {
   const lim = st.route.limitAt(st.driver.m);
   const next = st.driver.targetStop();
   const DIM = "rgba(150,180,196,.9)", FAINT = "rgba(120,150,166,.8)", BRIGHT = "rgba(240,248,252,.95)";
-  const F = (w, px, fam) => `${w} ${Math.round(px*s)}px ${fam === "m" ? '"IBM Plex Mono", monospace'
-                            : fam === "a" ? '"Archivo", system-ui, sans-serif' : '"IBM Plex Sans", system-ui, sans-serif'}`;
+  const F = (w, px, fam) => `${w} ${Math.round(px * s)}px ${fam === "m" ? '"IBM Plex Mono", monospace'
+    : fam === "a" ? '"Archivo", system-ui, sans-serif' : '"IBM Plex Sans", system-ui, sans-serif'}`;
   const tw = (txt, font) => { c.font = font; return c.measureText(txt).width; };
   // a cell: two lines (top, bottom), each [text, font, colour]
   const cells = [];
   const cell = (top, bot, extra) => cells.push({ top, bot, extra });
 
   // speed and limit
-  cells.push({ custom: (x) => {
-    c.fillStyle = BRIGHT; c.font = F(700, 38, "a");
-    const t = kmh.toFixed(0); c.fillText(t, x, H - 20*s);
-    const w0 = c.measureText(t).width;
-    c.font = F(500, 11, "m"); c.fillStyle = DIM; c.fillText("km/h", x + w0 + 6*s, H - 20*s);
-    c.fillStyle = kmh > lim + 2 ? "rgba(255,114,100,.95)" : DIM;
-    c.fillText(`limit ${lim}`, x, H - 52*s);
-    return Math.max(w0 + 40*s, tw(`limit ${lim}`, F(500, 11, "m")));
-  }});
+  cells.push({
+    custom: (x) => {
+      c.fillStyle = BRIGHT; c.font = F(700, 38, "a");
+      const t = kmh.toFixed(0); c.fillText(t, x, H - 20 * s);
+      const w0 = c.measureText(t).width;
+      c.font = F(500, 11, "m"); c.fillStyle = DIM; c.fillText("km/h", x + w0 + 6 * s, H - 20 * s);
+      c.fillStyle = kmh > lim + 2 ? "rgba(255,114,100,.95)" : DIM;
+      c.fillText(`limit ${lim}`, x, H - 52 * s);
+      return Math.max(w0 + 40 * s, tw(`limit ${lim}`, F(500, 11, "m")));
+    }
+  });
   // where to
   if (follow) cell([`${follow.name} → ${follow.dir > 0 ? tt("kifelé", "outbound") : "Budapest"}`, F(600, 15), BRIGHT],
-                   [`${follow.cars} kocsi · km ${(follow.m/1000).toFixed(2)}`, F(400, 11, "m"), DIM]);
+    [`${follow.cars} kocsi · km ${(follow.m / 1000).toFixed(2)}`, F(400, 11, "m"), DIM]);
   else if (next) {
-    const d = (next.km*1000 - st.driver.m) * st.route.dir;
-    cell([next.name, F(600, 15), BRIGHT], [`${(d/1000).toFixed(2)} km · km ${okm.toFixed(1)} · ${fmtH(state.hour)}`, F(400, 11, "m"), DIM]);
+    const d = (next.km * 1000 - st.driver.m) * st.route.dir;
+    cell([next.name, F(600, 15), BRIGHT], [`${(d / 1000).toFixed(2)} km · km ${okm.toFixed(1)} · ${fmtH(state.hour)}`, F(400, 11, "m"), DIM]);
   }
   // controller: lever, traction and brake bars
-  if (!follow) cells.push({ custom: (x) => {
-    let w = 0;
-    if (!st.driver.auto) {
-      const L = st.driver.lever;
-      const lab = st.driver.emergency ? "EB" : L > 0 ? `P${L}` : L < 0 ? `B${-L}` : "0";
-      c.fillStyle = st.driver.emergency ? "rgba(255,90,80,.98)"
-                  : L > 0 ? "rgba(69,217,131,.98)" : L < 0 ? "rgba(255,150,120,.98)" : BRIGHT;
-      c.font = F(700, 18, "m"); c.fillText(lab, x, H - 28*s);
-      w = 42*s;
-      if (st.driver.slip > 0.2) {
-        c.fillStyle = "rgba(255,200,60,.98)"; c.font = F(700, 10, "m"); c.fillText("SLIP", x, H - 12*s);
-      }
-    } else { c.font = F(500, 10, "m"); c.fillStyle = FAINT; c.fillText("AUTO", x, H - 12*s); }
-    const bw = 76*s, bx = x + w;
-    [["THR", st.driver.throttle, "rgba(69,217,131,.9)"], ["BRK", st.driver.brake, "rgba(255,114,100,.9)"]]
-      .forEach(([lab, v, col], i) => {
-        const y = H - 50*s + i*18*s;
-        c.fillStyle = "rgba(255,255,255,.14)"; c.fillRect(bx, y, bw, 8*s);
-        c.fillStyle = col; c.fillRect(bx, y, bw*Math.max(0,Math.min(1,v)), 8*s);
-        c.fillStyle = FAINT; c.font = F(500, 9, "m"); c.fillText(lab, bx + bw + 5*s, y + 7.5*s);
-      });
-    return w + bw + 30*s;
-  }});
+  if (!follow) cells.push({
+    custom: (x) => {
+      let w = 0;
+      if (!st.driver.auto) {
+        const L = st.driver.lever;
+        const lab = st.driver.emergency ? "EB" : L > 0 ? `P${L}` : L < 0 ? `B${-L}` : "0";
+        c.fillStyle = st.driver.emergency ? "rgba(255,90,80,.98)"
+          : L > 0 ? "rgba(69,217,131,.98)" : L < 0 ? "rgba(255,150,120,.98)" : BRIGHT;
+        c.font = F(700, 18, "m"); c.fillText(lab, x, H - 28 * s);
+        w = 42 * s;
+        if (st.driver.slip > 0.2) {
+          c.fillStyle = "rgba(255,200,60,.98)"; c.font = F(700, 10, "m"); c.fillText("SLIP", x, H - 12 * s);
+        }
+      } else { c.font = F(500, 10, "m"); c.fillStyle = FAINT; c.fillText("AUTO", x, H - 12 * s); }
+      const bw = 76 * s, bx = x + w;
+      [["THR", st.driver.throttle, "rgba(69,217,131,.9)"], ["BRK", st.driver.brake, "rgba(255,114,100,.9)"]]
+        .forEach(([lab, v, col], i) => {
+          const y = H - 50 * s + i * 18 * s;
+          c.fillStyle = "rgba(255,255,255,.14)"; c.fillRect(bx, y, bw, 8 * s);
+          c.fillStyle = col; c.fillRect(bx, y, bw * Math.max(0, Math.min(1, v)), 8 * s);
+          c.fillStyle = FAINT; c.font = F(500, 9, "m"); c.fillText(lab, bx + bw + 5 * s, y + 7.5 * s);
+        });
+      return w + bw + 30 * s;
+    }
+  });
   // timekeeping
   if (state.lateness != null && !follow) {
     const L = state.lateness, early = L < 0;
     const mm = Math.floor(Math.abs(L) / 60), ss = Math.floor(Math.abs(L) % 60);
-    cell([`${early ? "−" : "+"}${mm}:${String(ss).padStart(2,"0")}`, F(600, 14, "m"),
-          Math.abs(L) < 60 ? "rgba(69,217,131,.95)" : early ? "rgba(140,190,240,.95)" : "rgba(243,196,82,.95)"],
-         [tt("menetrendhez", "to timetable"), F(400, 10, "m"), FAINT]);
+    cell([`${early ? "−" : "+"}${mm}:${String(ss).padStart(2, "0")}`, F(600, 14, "m"),
+    Math.abs(L) < 60 ? "rgba(69,217,131,.95)" : early ? "rgba(140,190,240,.95)" : "rgba(243,196,82,.95)"],
+      [tt("menetrendhez", "to timetable"), F(400, 10, "m"), FAINT]);
   }
   // station work, or who is on board
   if (st.driver.dwell > 0)
     cell([`${st.driver.doors ? tt("ajtók nyitva", "doors open") : tt("ajtózárás", "doors closing")} · ${st.driver.dwell.toFixed(0)} s`, F(600, 13), "rgba(63,203,210,.95)"],
-         [`${st.driver.boarding} ${tt("utas cserél", "passengers on and off")}`, F(400, 11, "m"), DIM]);
+      [`${st.driver.boarding} ${tt("utas cserél", "passengers on and off")}`, F(400, 11, "m"), DIM]);
   else if (!follow) cell([`${st.driver.pax}`, F(600, 14, "m"), BRIGHT], [tt("utas", "passengers"), F(400, 10, "m"), FAINT]);
   // weather
   if (state.wx) {
     const w = state.wx;
     const p = w.precip.kind && w.precip.rate > 0.02 ? `${(LANG === "en" ? PRECIP_EN : PRECIP)[w.precip.kind]} ${(w.precip.rate * 100) | 0}%` : tt("száraz", "dry");
     cell([`${w.tempC.toFixed(0)}°C · ${compass(w.wind.from)} ${w.wind.speed.toFixed(0)} m/s`, F(400, 12, "m"), DIM],
-         [`${p} · ${fmtVis(visibilityOf(st.pal.fog))}`, F(400, 10, "m"),
-          w.precip.kind && w.precip.rate > 0.02 ? "rgba(120,190,226,.95)" : FAINT]);
+      [`${p} · ${fmtVis(visibilityOf(st.pal.fog))}`, F(400, 10, "m"),
+      w.precip.kind && w.precip.rate > 0.02 ? "rgba(120,190,226,.95)" : FAINT]);
   }
   // score, if the run is being scored
   if (st.state && st.state.score != null)
@@ -1296,41 +1472,41 @@ export function drawHud(c, canvas, st, world) {
     cell([state.paused ? tt("SZÜNET", "PAUSED") : `×${state.speedMul}`, F(600, 14, "m"), "rgba(243,196,82,.95)"], [tt("idő", "time"), F(400, 10, "m"), FAINT]);
 
   // lay them out; the signal repeater owns the right end
-  const right = W - 160*s;
-  let x = 24*s;
+  const right = W - 160 * s;
+  let x = 24 * s;
   for (const k of cells) {
     let w;
     if (k.custom) {
       // measure by drawing off-screen is not possible; custom cells report
       // their own width, so draw them and check afterwards
-      if (x > right - 60*s) break;
+      if (x > right - 60 * s) break;
       w = k.custom(x);
     } else {
       w = Math.max(tw(k.top[0], k.top[1]), k.bot ? tw(k.bot[0], k.bot[1]) : 0);
       if (x + w > right) continue;
-      c.font = k.top[1]; c.fillStyle = k.top[2]; c.fillText(k.top[0], x, H - 40*s);
-      if (k.bot) { c.font = k.bot[1]; c.fillStyle = k.bot[2]; c.fillText(k.bot[0], x, H - 22*s); }
+      c.font = k.top[1]; c.fillStyle = k.top[2]; c.fillText(k.top[0], x, H - 40 * s);
+      if (k.bot) { c.font = k.bot[1]; c.fillStyle = k.bot[2]; c.fillText(k.bot[0], x, H - 22 * s); }
     }
-    x += w + 26*s;
+    x += w + 26 * s;
   }
 
   // EVM-120 cab repeat: the next signal's aspect, before you can see it
   {
     const asp = st.playerTrain ? st.playerTrain.aspect : 3;
     const cols = ["rgba(255,90,78,.95)", "rgba(243,196,82,.95)",
-                  "rgba(243,196,82,.95)", "rgba(69,217,131,.95)",
-                  "rgba(236,244,248,.95)"];
+      "rgba(243,196,82,.95)", "rgba(69,217,131,.95)",
+      "rgba(236,244,248,.95)"];
     const dist = st.traffic ? st.traffic.distanceToSignal(st.playerTrain) : 1e9;
     c.fillStyle = "rgba(255,255,255,.08)";
-    c.fillRect(W - 146*s, H - 60*s, 128*s, 42*s);
+    c.fillRect(W - 146 * s, H - 60 * s, 128 * s, 42 * s);
     c.fillStyle = cols[asp];
-    c.beginPath(); c.arc(W - 126*s, H - 39*s, 10*s, 0, 7); c.fill();
+    c.beginPath(); c.arc(W - 126 * s, H - 39 * s, 10 * s, 0, 7); c.fill();
     c.fillStyle = "rgba(236,244,248,.95)";
     c.font = F(600, 12);
-    c.fillText(ASPECT_NAME[asp], W - 108*s, H - 42*s);
+    c.fillText(ASPECT_NAME[asp], W - 108 * s, H - 42 * s);
     c.fillStyle = FAINT;
     c.font = F(400, 10, "m");
-    c.fillText(dist < 9000 ? `${tt("jelző", "signal")} ${Math.round(dist)} m` : "—", W - 108*s, H - 27*s);
+    c.fillText(dist < 9000 ? `${tt("jelző", "signal")} ${Math.round(dist)} m` : "—", W - 108 * s, H - 27 * s);
   }
 
   // the numbers only a developer wants: F3
@@ -1338,8 +1514,8 @@ export function drawHud(c, canvas, st, world) {
     c.fillStyle = "rgba(120,150,166,.8)";
     c.font = F(400, 10, "m");
     c.fillText(`zoom ${state.zoom.toFixed(2)} · haze ×${state.fog.toFixed(2)} · exp ${state.exposure.toFixed(2)}`
-               + ` · labels: ${LAYERS[state.layer].label} · ${st.fps.toFixed(0)} fps`
-               + (state.dynRes < 1 ? ` · res ×${state.dynRes.toFixed(2)}` : ""), 24*s, H - bh - 6*s);
+      + ` · labels: ${LAYERS[state.layer].label} · ${st.fps.toFixed(0)} fps`
+      + (state.dynRes < 1 ? ` · res ×${state.dynRes.toFixed(2)}` : ""), 24 * s, H - bh - 6 * s);
   }
 
   drawMessages(c, H, s, st, bh);
@@ -1352,14 +1528,14 @@ function drawMessages(c, H, s, st, bh) {
     let msgY = H - bh - (innerWidth < 1100 ? 84 : 40) * s;
     for (const msg of st.state.messages) {
       const alpha = Math.min(1.0, msg.t);
-      c.font = `600 ${Math.round(13*s)}px "IBM Plex Sans", system-ui, sans-serif`;
+      c.font = `600 ${Math.round(13 * s)}px "IBM Plex Sans", system-ui, sans-serif`;
       const w = c.measureText(msg.text).width;
       c.fillStyle = `rgba(8,14,18,${alpha * 0.8})`;
-      c.fillRect(24*s, msgY, w + 20*s, 26*s);
+      c.fillRect(24 * s, msgY, w + 20 * s, 26 * s);
       c.fillStyle = msg.tone === "good" ? `rgba(69,217,131,${alpha})` : msg.tone === "bad" ? `rgba(255,114,100,${alpha})`
-                  : `rgba(243,196,82,${alpha})`;
-      c.fillText(msg.text, 34*s, msgY + 18*s);
-      msgY -= 31*s;
+        : `rgba(243,196,82,${alpha})`;
+      c.fillText(msg.text, 34 * s, msgY + 18 * s);
+      msgY -= 31 * s;
     }
   }
 }

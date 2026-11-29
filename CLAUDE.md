@@ -14,6 +14,10 @@ running the build. Where a claim was checked by running the code, it says so.
 
 ## Handoff: where the work is right now (update this first and last every session)
 
+**29 Nov 2026 — Phase 5 (Runs 1–5 + Audit) & Phase 6 (Runs 6–10 + Runs 9.5–9.8 + Bug-Hunt) Complete:**
+- **Authoritative current snapshot:** read **`szob-fele/docs/HANDOFF_2026_11_29.md`** first (summarizes all code, `31`-model Hungarian `fleet.json`, `12` SFX MP3s, `208`-sheet `18`-family `facade_kit`, Hero Zones P4/P5/P6, full `M1–M4` Budapest Metro, Run 10 BKK Shifts + 3D Bubi/Scooter Stunt Runs, T7 assets added vs. not yet added, Nov 29 bug-hunt fixes incl. nighttime `bLen` crash & player hinged `bus_artic`, Traps 21–27, and Phase 7 paths).
+- Verified on `HEAD` (`ee39cfc` + working tree Runs 6–10 + Bug-Hunt): `node --check web/src/*.js`, `python3 tools/build_sim.py` (`2.05 MB` `dist/szob-fele.html`, `js 1919 KB`), `node tools/test_sim.mjs` (all passing), `node tools/verify_run10.mjs` (incl. Check 6 Night `hour=22.0` + Artic Bus + M3: `Errors (0)`, `Warnings (0)`, `Final glError: 0`), and `node tools/verify_audit.mjs` (`line70`/`line2`/`s21`, `Errors recorded: 0`). Untested on physical mobile / interactive Safari post-Run 10. Working tree is uncommitted awaiting owner review.
+
 **26 Sep 2026, S-14** (after S-13, which is pushed as `c69287b`).
 - S-14 did three things:
   - raised S21 onto its real embankment through Zugló and Kőbánya, and lowered it into a cutting under the airport road (`tools/raise_profile.py`, NOTES Trap 15);

@@ -543,7 +543,7 @@ export function bindSettings(state, {
     });
     for (const ev of ["pointerup", "mouseup", "touchend"]) {
       box.addEventListener(ev, e => {
-        if (e.target && e.target.matches('input[type="range"], input[type="checkbox"], select, button')) {
+        if (e.target && e.target.matches('input[type="range"], input[type="checkbox"], button')) {
           const el = e.target;
           requestAnimationFrame(() => { el.blur(); returnFocusToGame(); });
         }

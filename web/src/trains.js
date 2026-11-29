@@ -96,8 +96,14 @@ const TRAIN_BUF = {
 
 /** @param hollow  draw `player` too, without its window glass — passenger
  *                 mode sits inside it and looks out through real openings */
-export function buildTrains(traffic, downPts, upPts, player, night = 0, hollow = false, sideOf = null) {
+export function buildTrains(traffic, downPts, upPts, player, night = 0, hollow = false, sideOf = null, fleet = null, fleetInst = null) {
   const V = TRAIN_BUF.V.reset(), C = TRAIN_BUF.C.reset(), N = TRAIN_BUF.N.reset();
+  const flirtCabFi = fleet && fleetInst ? fleet.findIndex(m => m.name === "mav_flirt_cab") : -1;
+  const flirtMidFi = fleet && fleetInst ? fleet.findIndex(m => m.name === "mav_flirt_mid") : -1;
+  const uzsgyiFi = fleet && fleetInst ? fleet.findIndex(m => m.name === "mav_uzsgyi") : -1;
+  const bzmotFi = fleet && fleetInst ? fleet.findIndex(m => m.name === "mav_bzmot") : -1;
+  const v43Fi = fleet && fleetInst ? fleet.findIndex(m => m.name === "mav_v43") : -1;
+  const icFi = fleet && fleetInst ? fleet.findIndex(m => m.name === "mav_ic") : -1;
   const glass = [
     GLASS_DAY[0] * (1.0 - night) + GLASS_LIT[0] * night,
     GLASS_DAY[1] * (1.0 - night) + GLASS_LIT[1] * night,
@@ -174,6 +180,44 @@ export function buildTrains(traffic, downPts, upPts, player, night = 0, hollow =
       const frontEnd = k === 0 ? t.dir : 0;
       const rearEnd = k === t.cars - 1 ? -t.dir : 0;
 
+      if (!wp && fleet && fleetInst && !(t === player && hollow)) {
+        const isEmuEnd = k === 0 || k === t.cars - 1;
+        let useFi = -1, skinIdx = 0;
+        if (stock === "KISS" && flirtCabFi >= 0) {
+          useFi = isEmuEnd || flirtMidFi < 0 ? flirtCabFi : flirtMidFi;
+          skinIdx = 1; // MAV-START Blue / White / Yellow Doors (S70 suburban EMU)
+        } else if (stock === "FLIRT" && flirtCabFi >= 0) {
+          useFi = isEmuEnd || flirtMidFi < 0 ? flirtCabFi : flirtMidFi;
+          skinIdx = 0; // Authentic MAV Red / White FLIRT
+        } else if (stock === "M416" && uzsgyiFi >= 0) {
+          useFi = uzsgyiFi;
+        } else if (stock === "BZMOT" && bzmotFi >= 0) {
+          useFi = bzmotFi;
+        } else if (isLoco && t.loco !== "1116" && t.loco !== "M44" && v43Fi >= 0) {
+          useFi = v43Fi;
+        } else if (stock === "EC" && !isLoco && icFi >= 0) {
+          useFi = icFi;
+        }
+        if (useFi >= 0) {
+          let yaw = Math.atan2(ux * t.dir, uy * t.dir);
+          if (k === t.cars - 1 && stock !== "EC" && !isLoco) yaw += Math.PI;
+          const mx = (a[0] + b[0]) * 0.5, mn = (a[1] + b[1]) * 0.5;
+          const fm = fleet[useFi];
+          fleetInst[useFi].push(mx, g + 0.05, -mn, yaw, L, fm.skins[skinIdx] ?? fm.skins[0], 0, 0);
+          // Black articulated gangway bellows (fuggony) fusing adjacent cars into one continuous train
+          if (k < t.cars - 1) {
+            const gapDir = -t.dir, gapSpan = L * (1.0 - 2.0 * (isLoco ? 0.48 : COUPLE[stock]));
+            const gA = gapDir * (half - 0.65), gB = gapDir * (half + gapSpan + 0.65);
+            const gy0 = 0.45, gy1 = 3.35, gw = 1.24;
+            const gLo = Math.min(gA, gB), gHi = Math.max(gA, gB);
+            for (const sgn of [-1, 1])
+              quad(P(gLo, sgn * gw, gy0), P(gHi, sgn * gw, gy0), P(gHi, sgn * gw, gy1), P(gLo, sgn * gw, gy1), DARK);
+            quad(P(gLo, -gw, gy1), P(gHi, -gw, gy1), P(gHi, gw, gy1), P(gLo, gw, gy1), DARK);
+            quad(P(gLo, -gw, gy0), P(gHi, -gw, gy0), P(gHi, gw, gy0), P(gLo, gw, gy0), DARK);
+          }
+          continue;
+        }
+      }
       if (!wp) {
         quad(P(-half * 0.96, -1.32, 0.04), P(half * 0.96, -1.32, 0.04),
              P(half * 0.96, 1.32, 0.04), P(-half * 0.96, 1.32, 0.04), [0.05, 0.05, 0.06]);
